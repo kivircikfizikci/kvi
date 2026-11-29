@@ -21,11 +21,11 @@ SCAN_TYPES = {
     "alliance_members": ("Alliance members", "Members"),
     "alliance_power": ("Alliance member CP", "Ranking · CP"),
     "alliance_kills": ("Alliance member kills", "Ranking · Kills"),
-    "state_player_power": ("State player CP", "Personal CP"),
-    "state_player_kills": ("State player kills", "Personal Kills"),
-    "state_player_level": ("State player watchtower level", "Watchtower Level"),
-    "state_alliance_power": ("State alliance CP ranking", "Alliance CP"),
-    "state_alliance_kills": ("State alliance kill ranking", "Alliance Kills"),
+    "state_alliance_power": ("1. State alliance CP ranking", "Alliance CP"),
+    "state_alliance_kills": ("2. State alliance kill ranking", "Alliance Kills"),
+    "state_player_power": ("3. State personal CP", "Personal CP"),
+    "state_player_kills": ("4. State personal kills", "Personal Kills"),
+    "state_player_level": ("5. State watchtower level", "Watchtower Level"),
 }
 
 RANKING_TYPES = set(SCAN_TYPES) - {"alliance_members"}

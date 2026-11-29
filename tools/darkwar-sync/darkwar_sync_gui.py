@@ -406,7 +406,10 @@ class SyncWindow:
         canvas.bind("<Configure>", lambda event: canvas.itemconfigure(grid_window, width=event.width))
         canvas.bind("<MouseWheel>", lambda event: canvas.yview_scroll(int(-event.delta / 120), "units"))
         self.status_labels = {}
-        groups = [("ALLIANCE", ["alliance_info", "alliance_members", "alliance_power", "alliance_kills"]), ("STATE PLAYERS", ["state_player_power", "state_player_kills", "state_player_level"]), ("STATE ALLIANCE RANKINGS", ["state_alliance_power", "state_alliance_kills"])]
+        groups = [
+            ("ALLIANCE", ["alliance_info", "alliance_members", "alliance_power", "alliance_kills"]),
+            ("STATE · RUN TOP TO BOTTOM", ["state_alliance_power", "state_alliance_kills", "state_player_power", "state_player_kills", "state_player_level"]),
+        ]
         row_index = 0
         for group, keys in groups:
             tk.Label(grid, text=group, bg="#090c12", fg="#ff9a5a", font=("Segoe UI", 9, "bold")).grid(row=row_index, column=0, sticky="w", pady=(4 if row_index else 0, 7))
