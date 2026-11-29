@@ -1,6 +1,6 @@
 import unittest
 
-from ocr_reader import OcrAccumulator, OcrToken, build_game_data, parse_member_tokens, parse_ranking_tokens
+from ocr_reader import CanonicalNameRegistry, OcrAccumulator, OcrToken, build_game_data, parse_alliance_info_tokens, parse_member_tokens, parse_ranking_tokens
 
 
 def token(text, left, top, right, bottom, confidence=0.99):
@@ -50,6 +50,34 @@ class OcrReaderTests(unittest.TestCase):
         self.assertEqual(len(accumulator.rows()), 1)
         self.assertEqual(accumulator.rows()[0]["value"], 309_212_454)
 
+    def test_confusable_name_variants_share_one_locked_identity(self):
+        registry = CanonicalNameRegistry()
+        members = OcrAccumulator("alliance_members", registry=registry)
+        members.add([{"name": "DanneO681", "power": 128_960_000, "confidence": 1.0}])
+        power = OcrAccumulator("alliance_power", registry=registry)
+        power.add([{"name": "Danne0681", "value": 128_960_000, "confidence": 0.96}])
+        self.assertEqual(power.rows()[0]["name"], "DanneO681")
+        self.assertEqual(registry.locked_names(), ["DanneO681"])
+
+    def test_member_sections_assign_leader_r5_and_section_r4(self):
+        rows = parse_member_tokens([
+            token("KassAndEffect304", 330, 145, 470, 168),
+            token("A2683.9M", 355, 170, 445, 191),
+            token("R4", 105, 345, 145, 375),
+            token("DanneO681", 470, 430, 560, 451),
+            token("A28128.96M", 470, 452, 565, 473),
+        ], (832, 944))
+        indexed = {row["name"]: row for row in rows}
+        self.assertEqual(indexed["KassAndEffect304"]["allianceRank"], "R5")
+        self.assertEqual(indexed["DanneO681"]["allianceRank"], "R4")
+
+    def test_alliance_identity_parses_tag_and_name(self):
+        rows = parse_alliance_info_tokens([
+            token("<F4FO> FatalOutcomes", 250, 70, 500, 98, 0.99),
+        ], (832, 944))
+        self.assertEqual(rows[0]["tag"], "F4FO")
+        self.assertEqual(rows[0]["name"], "FatalOutcomes")
+
     def test_category_limits_are_enforced(self):
         alliance = OcrAccumulator("alliance_power")
         alliance.add([{"name": f"Member {index}", "value": 1_000_000 - index, "confidence": 0.99} for index in range(120)])
@@ -60,6 +88,7 @@ class OcrReaderTests(unittest.TestCase):
 
     def test_game_data_matches_site_import_shape(self):
         result = build_game_data({
+            "alliance_info": [{"name": "ASYLUM", "tag": "ASM", "confidence": 0.99}],
             "alliance_members": [{"name": "RockLets", "power": 309_210_264, "level": 30, "allianceRank": "R4"}],
             "alliance_power": [{"name": "RockLets", "value": 309_212_454, "rank": 1}],
             "alliance_kills": [{"name": "RockLets", "value": 7_252_198, "rank": 1}],
@@ -71,12 +100,25 @@ class OcrReaderTests(unittest.TestCase):
         })
         self.assertEqual(result["players"][0]["totalKills"], 7_252_198)
         self.assertEqual(result["players"][0]["allianceRank"], "R4")
+        self.assertEqual(result["players"][0]["allianceTag"], "ASM")
+        self.assertEqual(result["players"][0]["allianceName"], "ASYLUM")
         self.assertEqual(result["stateSnapshot"]["playerRanking"][0]["allianceTag"], "ASM")
         self.assertTrue(result["stateSnapshot"]["playerRanking"][0]["uid"].startswith("ocr:player:"))
         self.assertEqual(result["stateSnapshot"]["playerRanking"][0]["level"], 30)
         self.assertEqual(result["stateSnapshot"]["playerRanking"][0]["watchtowerLevel"], 30)
         self.assertEqual(result["stateAllianceKillRanking"][0]["totalKills"], 52_000_000)
         self.assertEqual(result["captureSummary"]["stateAlliances"], 1)
+
+    def test_game_data_joins_confusable_names_across_metrics(self):
+        result = build_game_data({
+            "alliance_members": [{"name": "DanneO681", "power": 128_960_000, "level": 28, "allianceRank": "R4", "confidence": 1.0}],
+            "alliance_power": [{"name": "Danne0681", "value": 128_960_000, "rank": 1, "confidence": 0.97}],
+            "alliance_kills": [{"name": "Danne068l", "value": 2_500_000, "rank": 1, "confidence": 0.95}],
+        })
+        self.assertEqual(len(result["players"]), 1)
+        self.assertEqual(result["players"][0]["name"], "DanneO681")
+        self.assertEqual(result["players"][0]["totalKills"], 2_500_000)
+        self.assertEqual(result["players"][0]["allianceRank"], "R4")
 
 
 if __name__ == "__main__":

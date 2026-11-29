@@ -16,7 +16,7 @@ import win32con
 import win32gui
 
 import darkwar_sync
-from ocr_reader import OcrAccumulator, SCAN_TYPES, build_game_data, capture_darkwar_window, capture_darkwar_window_with_bounds, parse_image
+from ocr_reader import CanonicalNameRegistry, OcrAccumulator, SCAN_TYPES, build_game_data, capture_darkwar_window, capture_darkwar_window_with_bounds, parse_image
 
 
 DEFAULT_SITE = "https://kivircikfizikci.github.io/kvi/"
@@ -133,14 +133,17 @@ class RegionSelector:
 
 
 class ScanDialog:
-    def __init__(self, owner: "SyncWindow", scan_type: str, seed: list[dict]):
+    def __init__(self, owner: "SyncWindow", scan_type: str, seed: list[dict], registry: CanonicalNameRegistry):
         self.owner, self.scan_type = owner, scan_type
-        self.accumulator = OcrAccumulator(scan_type, seed)
+        self.registry = registry
+        self.accumulator = OcrAccumulator(scan_type, seed, registry)
         self.events: queue.Queue[tuple[str, object]] = queue.Queue()
         self.stop_event, self.scanning, self.frames = threading.Event(), True, 0
         self.region: tuple[int, int, int, int] | None = None
         self.pause_event = threading.Event()
         self.pause_event.set()
+        self.last_signature: bytes | None = None
+        self.member_rank_context = ""
         self.selector = None
         self.window = tk.Toplevel(owner.root)
         self.window.title(f"KVI OCR · {SCAN_TYPES[scan_type][0]}")
@@ -206,7 +209,23 @@ class ScanDialog:
                     break
                 continue
             try:
-                rows = parse_image(capture_darkwar_window(self.region), self.scan_type)
+                image = capture_darkwar_window(self.region)
+                signature = image.resize((24, 24), Image.Resampling.BILINEAR).convert("L").tobytes()
+                if self.last_signature is not None:
+                    difference = sum(abs(left - right) for left, right in zip(signature, self.last_signature)) / len(signature)
+                    if difference < 2.0:
+                        if self.stop_event.wait(0.20):
+                            break
+                        continue
+                self.last_signature = signature
+                rows = parse_image(image, self.scan_type)
+                if self.scan_type == "alliance_members":
+                    for row in sorted(rows, key=lambda item: float(item.get("screenY") or 0)):
+                        rank = str(row.get("allianceRank") or "")
+                        if rank:
+                            self.member_rank_context = rank
+                        elif self.member_rank_context:
+                            row["allianceRank"] = self.member_rank_context
                 self.accumulator.add(rows)
                 self.frames += 1
                 current_rows = self.accumulator.rows()
@@ -216,7 +235,7 @@ class ScanDialog:
                     break
             except Exception as error:
                 self.events.put(("error", str(error)))
-            if self.stop_event.wait(0.65):
+            if self.stop_event.wait(0.25):
                 break
         self.events.put(("stopped", self.accumulator.rows()))
 
@@ -239,6 +258,7 @@ class ScanDialog:
 
     def set_region(self, region: tuple[int, int, int, int], image_size: tuple[int, int]):
         self.region = region
+        self.last_signature = None
         left, top, right, bottom = region
         self.region_status.configure(
             text=f"Scan area: {right - left} × {bottom - top} at {left},{top} · game {image_size[0]} × {image_size[1]}",
@@ -295,7 +315,7 @@ class ScanDialog:
         return self.table.index(selected[0]) if selected else None
 
     def replace_rows(self, rows: list[dict]):
-        self.accumulator = OcrAccumulator(self.scan_type, rows)
+        self.accumulator = OcrAccumulator(self.scan_type, rows, self.registry)
         self.refresh_table(self.accumulator.rows())
 
     def edit_selected(self):
@@ -308,6 +328,7 @@ class ScanDialog:
         if not name:
             return
         row["name"] = name.strip()
+        row["confidence"] = 1.0
         field = "power" if self.scan_type == "alliance_members" else "value"
         value_label = "Watchtower level" if self.scan_type == "state_player_level" else "CP / kills"
         value = simpledialog.askinteger("Edit OCR row", value_label, initialvalue=int(row.get(field) or 0), minvalue=0, parent=self.window)
@@ -342,6 +363,8 @@ class ScanDialog:
 class SyncWindow:
     def __init__(self, site_url: str):
         self.site_url, self.scans = site_url, {}
+        self.registry_path = Path(os.getenv("LOCALAPPDATA", str(Path.home()))) / "KVI-DarkWar-OCR" / "canonical-names.json"
+        self.name_registry = CanonicalNameRegistry(self.load_locked_names())
         self.root = tk.Tk()
         self.root.title("KVI Dark War OCR Sync")
         self.root.geometry("1040x780")
@@ -391,7 +414,7 @@ class SyncWindow:
         canvas.bind("<Configure>", lambda event: canvas.itemconfigure(grid_window, width=event.width))
         canvas.bind("<MouseWheel>", lambda event: canvas.yview_scroll(int(-event.delta / 120), "units"))
         self.status_labels = {}
-        groups = [("ALLIANCE", ["alliance_members", "alliance_power", "alliance_kills"]), ("STATE PLAYERS", ["state_player_power", "state_player_kills", "state_player_level"]), ("STATE ALLIANCE RANKINGS", ["state_alliance_power", "state_alliance_kills"])]
+        groups = [("ALLIANCE", ["alliance_info", "alliance_members", "alliance_power", "alliance_kills"]), ("STATE PLAYERS", ["state_player_power", "state_player_kills", "state_player_level"]), ("STATE ALLIANCE RANKINGS", ["state_alliance_power", "state_alliance_kills"])]
         row_index = 0
         for group, keys in groups:
             tk.Label(grid, text=group, bg="#090c12", fg="#ff9a5a", font=("Segoe UI", 9, "bold")).grid(row=row_index, column=0, sticky="w", pady=(4 if row_index else 0, 7))
@@ -426,12 +449,29 @@ class SyncWindow:
         ttk.Button(footer, text="Open KVI Planner", style="Secondary.TButton", command=lambda: webbrowser.open(self.site_url)).pack(side="right", padx=(0, 9))
 
     def open_scan(self, scan_type: str):
-        ScanDialog(self, scan_type, self.scans.get(scan_type, []))
+        ScanDialog(self, scan_type, self.scans.get(scan_type, []), self.name_registry)
 
     def approve_scan(self, scan_type: str, rows: list[dict]):
-        self.scans[scan_type] = rows
-        self.status_labels[scan_type].configure(text=f"Approved · {len(rows)} rows", fg="#61d095")
+        self.scans[scan_type] = OcrAccumulator(scan_type, rows, self.name_registry).rows()
+        for key, existing in list(self.scans.items()):
+            self.scans[key] = OcrAccumulator(key, existing, self.name_registry).rows()
+        self.save_locked_names()
+        self.status_labels[scan_type].configure(text=f"Approved · {len(self.scans[scan_type])} rows", fg="#61d095")
         self.refresh_summary()
+
+    def load_locked_names(self) -> list[str]:
+        try:
+            payload = json.loads(self.registry_path.read_text(encoding="utf-8"))
+            return [str(name) for name in payload.get("lockedNames", []) if str(name).strip()]
+        except (OSError, ValueError, TypeError):
+            return []
+
+    def save_locked_names(self):
+        self.registry_path.parent.mkdir(parents=True, exist_ok=True)
+        self.registry_path.write_text(
+            json.dumps({"lockedNames": self.name_registry.locked_names()}, ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
 
     def refresh_summary(self):
         lines = [f"{SCAN_TYPES[key][0]}: {len(self.scans.get(key, []))}" for key in SCAN_TYPES if self.scans.get(key)]

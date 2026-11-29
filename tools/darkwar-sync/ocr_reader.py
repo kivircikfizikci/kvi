@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from difflib import SequenceMatcher
 import hashlib
 import re
 import threading
@@ -16,6 +17,7 @@ import win32process
 
 
 SCAN_TYPES = {
+    "alliance_info": ("Alliance identity", "Alliance"),
     "alliance_members": ("Alliance members", "Members"),
     "alliance_power": ("Alliance member CP", "Ranking · CP"),
     "alliance_kills": ("Alliance member kills", "Ranking · Kills"),
@@ -28,6 +30,7 @@ SCAN_TYPES = {
 
 RANKING_TYPES = set(SCAN_TYPES) - {"alliance_members"}
 SCAN_LIMITS = {
+    "alliance_info": 1,
     "alliance_members": 100,
     "alliance_power": 100,
     "alliance_kills": 100,
@@ -158,6 +161,86 @@ def identity(value: str) -> str:
     return re.sub(r"[^\w]+", "", normalize_name(value).casefold(), flags=re.UNICODE)
 
 
+def comparable_identity(value: str) -> str:
+    """Normalize characters OCR commonly confuses in player names."""
+    return identity(value).translate(str.maketrans({
+        "0": "o", "1": "l", "i": "l", "|": "l", "5": "s", "8": "b",
+    }))
+
+
+class CanonicalNameRegistry:
+    """Resolve OCR name variants to one stable player identity."""
+
+    LOCK_THRESHOLD = 0.9995  # displayed as 100.0%
+
+    def __init__(self, locked_names: list[str] | None = None):
+        self._entries: dict[str, dict] = {}
+        self._next_id = 1
+        for name in locked_names or []:
+            self.observe(name, 1.0)
+
+    @staticmethod
+    def _similarity(left: str, right: str) -> float:
+        raw_left, raw_right = identity(left), identity(right)
+        cmp_left, cmp_right = comparable_identity(left), comparable_identity(right)
+        if not raw_left or not raw_right:
+            return 0.0
+        if cmp_left == cmp_right:
+            return 1.0
+        # Numeric suffixes commonly distinguish real players (Player7 vs
+        # Player8). Only merge them when confusable normalization already made
+        # the complete names identical.
+        left_digits = "".join(re.findall(r"\d", raw_left))
+        right_digits = "".join(re.findall(r"\d", raw_right))
+        if left_digits and right_digits and left_digits != right_digits:
+            return 0.0
+        return max(
+            SequenceMatcher(None, raw_left, raw_right).ratio(),
+            SequenceMatcher(None, cmp_left, cmp_right).ratio(),
+        )
+
+    def observe(self, name: str, confidence: float = 0.0, tag: str = "", scope: str = "player") -> tuple[str, str]:
+        name = normalize_name(name)
+        if not identity(name):
+            return name, ""
+        confidence = max(0.0, min(1.0, float(confidence or 0)))
+        tag_key = identity(tag)
+        best_id, best_score = "", 0.0
+        for entry_id, entry in self._entries.items():
+            if entry.get("scope", "player") != scope:
+                continue
+            if tag_key and entry["tag"] and tag_key != entry["tag"]:
+                continue
+            score = self._similarity(name, entry["name"])
+            length = max(len(identity(name)), len(identity(entry["name"])))
+            threshold = 0.94 if length <= 5 else 0.88
+            if score >= threshold and score > best_score:
+                best_id, best_score = entry_id, score
+        locked = confidence >= self.LOCK_THRESHOLD
+        if not best_id:
+            best_id = f"name:{self._next_id}"
+            self._next_id += 1
+            self._entries[best_id] = {
+                "name": name, "confidence": confidence, "locked": locked, "tag": tag_key, "scope": scope,
+            }
+            return name, best_id
+        entry = self._entries[best_id]
+        if not entry["tag"] and tag_key:
+            entry["tag"] = tag_key
+        if not entry["locked"] and (locked or confidence > entry["confidence"]):
+            entry.update(name=name, confidence=confidence, locked=locked)
+        return entry["name"], best_id
+
+    def name_for(self, entry_id: str, fallback: str = "") -> str:
+        return self._entries.get(entry_id, {}).get("name", fallback)
+
+    def locked_names(self) -> list[str]:
+        return sorted(
+            (entry["name"] for entry in self._entries.values() if entry["locked"] and entry.get("scope", "player") == "player"),
+            key=identity,
+        )
+
+
 def _digits(value: str) -> str:
     table = str.maketrans({"O": "0", "o": "0", "I": "1", "l": "1", "|": "1", "S": "5"})
     return re.sub(r"\D", "", value.translate(table))
@@ -257,7 +340,7 @@ def parse_member_tokens(tokens: list[OcrToken], size: tuple[int, int]) -> list[d
     rows = []
     for detail in tokens:
         level, power = _member_power_level(detail.text)
-        if level is None or power is None or not (height * 0.30 <= detail.y <= height * 0.96):
+        if level is None or power is None or not (height * 0.15 <= detail.y <= height * 0.96):
             continue
         candidates = [
             token for token in tokens
@@ -271,16 +354,50 @@ def parse_member_tokens(tokens: list[OcrToken], size: tuple[int, int]) -> list[d
         if not name_token:
             continue
         name = normalize_name(name_token.text)
-        if name.startswith("O") and name_token.left < detail.left - 2:
+        if len(name) > 1 and name[0] == "0" and name[1].isalpha():
+            name = name[1:].lstrip()
+        if name[:1] in {"O", "0", "�"} and name_token.left < detail.left - 2:
             name = name[1:].lstrip()
         preceding = [header for header in rank_headers if header.y < name_token.y]
-        rank = preceding[-1].text.upper() if preceding else ""
+        # The centered player above all rank sections is the alliance leader.
+        # Section headers then define R4/R3/R2/R1 until the next header.
+        rank = preceding[-1].text.upper() if preceding else ("R5" if name_token.y < height * 0.30 else "")
         rows.append({
             "name": name,
             "power": power,
             "level": level,
             "allianceRank": rank,
             "confidence": round(min(name_token.confidence, detail.confidence), 4),
+            "screenX": round(name_token.x, 1),
+            "nameLeft": round(name_token.left, 1),
+            "nameRight": round(name_token.right, 1),
+            "screenY": round(name_token.y, 1),
+        })
+    # The leader uses a separate top layout: power is shown before the HQ
+    # level rather than combined like normal member cards.
+    for detail in tokens:
+        match = re.search(r"(\d{1,3}(?:[.,]\d{1,2})?)M\D*(\d{1,2})$", detail.text.replace(" ", ""), re.I)
+        if not match or not (height * 0.15 <= detail.y <= height * 0.28):
+            continue
+        candidates = [
+            token for token in tokens
+            if abs(token.x - detail.x) <= width * 0.12
+            and 8 <= detail.y - token.y <= 38
+            and len(token.text.strip()) >= 3
+            and token.text.lower() != "online"
+        ]
+        name_token = max(candidates, key=lambda token: (token.confidence, len(token.text)), default=None)
+        if not name_token:
+            continue
+        rows.append({
+            "name": normalize_name(name_token.text),
+            "power": int(float(match.group(1).replace(",", ".")) * 1_000_000),
+            "level": int(match.group(2)),
+            "allianceRank": "R5",
+            "confidence": round(min(name_token.confidence, detail.confidence), 4),
+            "screenX": round(name_token.x, 1),
+            "nameLeft": round(name_token.left, 1),
+            "nameRight": round(name_token.right, 1),
             "screenY": round(name_token.y, 1),
         })
     unique = {}
@@ -291,36 +408,124 @@ def parse_member_tokens(tokens: list[OcrToken], size: tuple[int, int]) -> list[d
     return list(unique.values())
 
 
+def member_rank_tokens(image: Image.Image, tokens: list[OcrToken]) -> list[OcrToken]:
+    """Re-read the tiny yellow R1-R5 badges at a larger scale."""
+    width, height = image.size
+    header_y = []
+    for token in tokens:
+        compact = token.text.replace(" ", "")
+        if token.x >= width * 0.68 and height * 0.30 <= token.y <= height * 0.94 and re.fullmatch(r"\d{1,3}(?:/\d{1,3})?", compact):
+            if all(abs(token.y - existing) > 16 for existing in header_y):
+                header_y.append(token.y)
+    results = []
+    scale = 4
+    for center_y in header_y:
+        left, right = int(width * 0.11), int(width * 0.22)
+        top, bottom = max(0, int(center_y - 27)), min(height, int(center_y + 27))
+        crop = image.crop((left, top, right, bottom)).resize(((right - left) * scale, (bottom - top) * scale), Image.Resampling.LANCZOS)
+        for token in tokens_from_image(crop):
+            match = re.search(r"R\s*([1-5])", token.text, re.I)
+            if not match:
+                continue
+            results.append(OcrToken(
+                f"R{match.group(1)}", token.confidence,
+                left + token.left / scale, top + token.top / scale,
+                left + token.right / scale, top + token.bottom / scale,
+            ))
+            break
+    return results
+
+
+def apply_member_sex(image: Image.Image, rows: list[dict]) -> list[dict]:
+    rgb = image.convert("RGB")
+    for row in rows:
+        name_left = int(float(row.get("nameLeft") or row.get("screenX") or 0))
+        center_y = int(float(row.get("screenY") or 0))
+        if name_left <= 0 or center_y <= 0:
+            continue
+        if row.get("allianceRank") == "R5":
+            name_right = int(float(row.get("nameRight") or row.get("screenX") or 0))
+            crop = rgb.crop((max(0, name_right - 4), max(0, center_y - 15), min(rgb.width, name_right + 38), min(rgb.height, center_y + 15)))
+        else:
+            crop = rgb.crop((max(0, name_left - 34), max(0, center_y - 15), min(rgb.width, name_left + 4), min(rgb.height, center_y + 15)))
+        blue = pink = 0
+        for red, green, blue_value in crop.getdata():
+            if blue_value >= 150 and green >= 105 and red <= 130 and blue_value >= red + 45:
+                blue += 1
+            if red >= 180 and blue_value >= 105 and green <= 165 and red >= green + 45:
+                pink += 1
+        if max(blue, pink) >= 4:
+            row["sex"] = 1 if blue > pink else 2
+    return rows
+
+
+def parse_alliance_info_tokens(tokens: list[OcrToken], size: tuple[int, int]) -> list[dict]:
+    _width, height = size
+    for token in sorted(tokens, key=lambda item: (-item.confidence, item.y)):
+        if token.y > height * 0.30:
+            continue
+        match = re.search(r"[<\[]\s*([^>\]]{1,12})\s*[>\]]\s*(.+)", token.text)
+        if match:
+            return [{
+                "tag": normalize_name(match.group(1)),
+                "name": normalize_name(match.group(2)),
+                "confidence": round(token.confidence, 4),
+                "screenY": round(token.y, 1),
+            }]
+    return []
+
+
 def parse_image(image: Image.Image, scan_type: str) -> list[dict]:
     if scan_type not in SCAN_TYPES:
         raise ValueError(f"Unknown OCR scan type: {scan_type}")
     tokens = tokens_from_image(image)
-    return parse_member_tokens(tokens, image.size) if scan_type == "alliance_members" else parse_ranking_tokens(tokens, image.size, scan_type)
+    if scan_type == "alliance_info":
+        return parse_alliance_info_tokens(tokens, image.size)
+    if scan_type == "alliance_members":
+        tokens.extend(member_rank_tokens(image, tokens))
+        return apply_member_sex(image, parse_member_tokens(tokens, image.size))
+    return parse_ranking_tokens(tokens, image.size, scan_type)
 
 
 class OcrAccumulator:
-    def __init__(self, scan_type: str, seed: list[dict] | None = None):
+    def __init__(self, scan_type: str, seed: list[dict] | None = None, registry: CanonicalNameRegistry | None = None):
         self.scan_type = scan_type
         self.limit = SCAN_LIMITS[scan_type]
+        self.registry = registry or CanonicalNameRegistry()
         self._rows: dict[str, dict] = {}
         for row in seed or []:
             self.add([row])
 
     def add(self, rows: list[dict]):
         for row in rows:
-            name_key = identity(str(row.get("name") or ""))
-            if not name_key:
+            scope = "alliance" if self.scan_type in {"alliance_info", "state_alliance_power", "state_alliance_kills"} else "player"
+            canonical_name, canonical_id = self.registry.observe(
+                str(row.get("name") or ""),
+                float(row.get("confidence") or 0),
+                str(row.get("tag") or ""),
+                scope,
+            )
+            if not canonical_id:
                 continue
-            tag_key = identity(str(row.get("tag") or ""))
-            key = f"{tag_key}:{name_key}" if tag_key else name_key
-            current = self._rows.get(key)
+            current = self._rows.get(canonical_id)
             if current is None and len(self._rows) >= self.limit:
                 continue
             if current is None or float(row.get("confidence") or 0) >= float(current.get("confidence") or 0):
-                self._rows[key] = dict(row)
+                merged = {**row, "name": canonical_name, "_canonicalId": canonical_id}
+                if current:
+                    for field in ("allianceRank", "sex", "level", "power", "tag"):
+                        if not merged.get(field) and current.get(field):
+                            merged[field] = current[field]
+                self._rows[canonical_id] = merged
 
     def rows(self) -> list[dict]:
-        rows = list(self._rows.values())
+        rows = [
+            {**row, "name": self.registry.name_for(key, row.get("name", ""))}
+            for key, row in self._rows.items()
+        ]
+        rows = [{key: value for key, value in row.items() if key != "_canonicalId"} for row in rows]
+        if self.scan_type == "alliance_info":
+            return rows[:1]
         if self.scan_type == "alliance_members":
             return sorted(rows, key=lambda row: (-int(row.get("power") or 0), identity(row.get("name", ""))))[:self.limit]
         rows.sort(key=lambda row: (-int(row.get("value") or 0), identity(row.get("name", ""))))
@@ -337,11 +542,21 @@ def _index(rows: list[dict]) -> dict[str, dict]:
 
 
 def build_game_data(scans: dict[str, list[dict]]) -> dict:
+    registry = CanonicalNameRegistry()
+    # Lock the strongest readings first, then resolve every lower-confidence
+    # observation (CP, kills and watchtower) against those canonical names.
+    observations = [(scan_type, row) for scan_type, rows in scans.items() for row in rows]
+    for scan_type, row in sorted(observations, key=lambda item: -float(item[1].get("confidence") or 0)):
+        scope = "alliance" if scan_type in {"alliance_info", "state_alliance_power", "state_alliance_kills"} else "player"
+        registry.observe(str(row.get("name") or ""), float(row.get("confidence") or 0), str(row.get("tag") or ""), scope)
     scans = {
-        scan_type: OcrAccumulator(scan_type, scans.get(scan_type, [])).rows()
+        scan_type: OcrAccumulator(scan_type, scans.get(scan_type, []), registry).rows()
         for scan_type in SCAN_TYPES
     }
     captured_at = datetime.now(timezone.utc).isoformat()
+    alliance_identity = (scans.get("alliance_info") or [{}])[0]
+    alliance_tag = str(alliance_identity.get("tag") or "")
+    alliance_name = str(alliance_identity.get("name") or "")
     members = _index(scans.get("alliance_members", []))
     alliance_power = scans.get("alliance_power", [])
     alliance_kills = _index(scans.get("alliance_kills", []))
@@ -360,10 +575,10 @@ def build_game_data(scans: dict[str, list[dict]]) -> dict:
             "rank": int(row.get("rank") or index + 1),
             "allianceRank": member.get("allianceRank") or "R1",
             "mainBuildingLevel": int(member.get("level") or 0),
-            "sex": 0,
+            "sex": int(member.get("sex") or 0) or None,
             "country": "",
-            "allianceTag": "",
-            "allianceName": "",
+            "allianceTag": alliance_tag,
+            "allianceName": alliance_name,
         })
 
     player_kills = _index(scans.get("state_player_kills", []))
