@@ -406,6 +406,8 @@ export function BlackGoldBattlefield({ canEdit = true }: { canEdit?: boolean }) 
         teamColor,
         teamName: team.name,
         objectiveGroups: Object.fromEntries(tacticalGroups.map(group => [group.id, group.label])),
+        objectiveScale: 4,
+        objectiveGroupScale: 4,
         hideCoordinates: true,
         hideStatus: true,
       })

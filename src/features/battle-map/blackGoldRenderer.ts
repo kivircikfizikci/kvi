@@ -11,6 +11,8 @@ interface BlackGoldRenderOptions {
   teamName: string;
   routes?: { from: {x:number;y:number}; to: {x:number;y:number}; color: string; highlighted: boolean }[];
   objectiveGroups?: Record<string, string>;
+  objectiveScale?: number;
+  objectiveGroupScale?: number;
   hideCoordinates?: boolean;
   hideStatus?: boolean;
 }
@@ -28,6 +30,7 @@ interface MapLabel {
   subtitle?: string;
   color: string;
   selected?: boolean;
+  subtitleScale?: number;
 }
 
 function drawBlackGoldLabels(
@@ -35,19 +38,23 @@ function drawBlackGoldLabels(
   labels: MapLabel[], blocked: BlackGoldRect[],
 ) {
   ctx.save();
-  ctx.font = '700 11px Inter, system-ui, sans-serif';
   const fitted = labels.flatMap(label => {
-    const { anchor, subtitle, selected } = label;
+    const { anchor, subtitle, selected, subtitleScale = 1 } = label;
     if (anchor.x < 0 || anchor.x > width || anchor.y < 0 || anchor.y > height) return [];
-    const limit = Math.max(30, Math.min(width - 24, selected ? 200 : 102));
+    const limit = Math.max(30, Math.min(width - 24, selected ? 200 : Math.max(102, 102 * subtitleScale)));
     let title = label.title;
+    ctx.font = '700 11px Inter, system-ui, sans-serif';
     if (ctx.measureText(title).width > limit) {
       const chars = Array.from(title);
       do { chars.pop(); title = chars.join('') + '…'; }
       while (chars.length && ctx.measureText(title).width > limit);
     }
-    const boxWidth = Math.max(ctx.measureText(title).width, subtitle ? ctx.measureText(subtitle).width : 0) + 14;
-    const rect = placeBlackGoldLabel(anchor, boxWidth, subtitle ? 32 : 20, { width, height }, blocked, selected);
+    const titleWidth = ctx.measureText(title).width;
+    const subtitleSize = 10 * subtitleScale;
+    ctx.font = `${subtitleSize}px Inter, system-ui, sans-serif`;
+    const boxWidth = Math.max(titleWidth, subtitle ? ctx.measureText(subtitle).width : 0) + 14;
+    const boxHeight = subtitle ? 24 + subtitleSize : 20;
+    const rect = placeBlackGoldLabel(anchor, boxWidth, boxHeight, { width, height }, blocked, selected || subtitleScale > 1);
     if (!rect) return [];
     blocked.push(rect);
     return [{ ...label, title, rect }];
@@ -70,7 +77,7 @@ function drawBlackGoldLabels(
   ctx.globalAlpha = 1;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  for (const { title, subtitle, color, selected, rect } of fitted) {
+  for (const { title, subtitle, color, selected, rect, subtitleScale = 1 } of fitted) {
     const center = (rect.minX + rect.maxX) / 2;
     ctx.fillStyle = 'rgba(8,12,18,.94)';
     ctx.strokeStyle = selected ? '#fff4d9' : color;
@@ -83,9 +90,10 @@ function drawBlackGoldLabels(
     ctx.fillStyle = '#f3f6fb';
     ctx.fillText(title, center, rect.minY + 10);
     if (subtitle) {
-      ctx.font = '10px Inter, system-ui, sans-serif';
+      const subtitleSize = 10 * subtitleScale;
+      ctx.font = `800 ${subtitleSize}px Inter, system-ui, sans-serif`;
       ctx.fillStyle = '#a8b5c6';
-      ctx.fillText(subtitle, center, rect.minY + 23);
+      ctx.fillText(subtitle, center, rect.minY + 20 + subtitleSize / 2);
     }
   }
   ctx.restore();
@@ -128,13 +136,15 @@ export function renderBlackGoldMap(ctx:CanvasRenderingContext2D,w:number,h:numbe
     const color=objective.type==='headquarters'?(objective.side==='red'?'#d45757':'#5b91e8'):objectiveColors[objective.type]
     drawFootprint(ctx,camera,w,h,objective.x,objective.y,BGB_OBJECTIVE_SIZE,`${color}20`,`${color}88`)
     const p=projectBlackGold(objective,camera,w,h)
-    objectiveIcon(ctx,objective,p.x,p.y,scale)
-    blocked.push(footprint(p.x,p.y,36*scale))
+    const objectiveScale=scale*(options.objectiveScale??1)
+    objectiveIcon(ctx,objective,p.x,p.y,objectiveScale)
+    blocked.push(footprint(p.x,p.y,36*objectiveScale))
     if(showLabels) objectiveLabels.push({
       anchor:p,
       title:objective.name,
       color,
       subtitle:options.objectiveGroups?.[objective.id] ?? (showCoordinates?`X:${objective.x}  Y:${objective.y}`:undefined),
+      subtitleScale:options.objectiveGroups?.[objective.id] ? options.objectiveGroupScale : undefined,
     })
   }
   const placed=participants.filter(participant=>participant.x!==undefined&&participant.y!==undefined)
@@ -174,6 +184,7 @@ export function renderBlackGoldMap(ctx:CanvasRenderingContext2D,w:number,h:numbe
     if(showLabels||selected) participantLabels.push({ anchor:p, title:participant.name, color, selected, subtitle:selected||showCoordinates?`X:${participant.x}  Y:${participant.y}`:undefined })
   }
   participantLabels.sort((a,b)=>Number(b.selected)-Number(a.selected))
+  objectiveLabels.sort((a,b)=>Number(Boolean(b.subtitleScale))-Number(Boolean(a.subtitleScale)))
   drawBlackGoldLabels(ctx,w,h,[...participantLabels,...objectiveLabels],blocked)
   if(options.pointer&&camera.zoom>=.2){const x=Math.round(options.pointer.x),y=Math.round(options.pointer.y),p=projectBlackGold({x,y},camera,w,h),size=BGB_TILE_SIZE*camera.zoom;ctx.strokeStyle='#ffe08a';ctx.lineWidth=2;ctx.strokeRect(p.x-size/2,p.y-size/2,size,size);ctx.fillStyle='#ffe7a8';ctx.font='11px Inter, system-ui';ctx.fillText(`${x}, ${y}`,p.x+8,p.y-8)}
   if(!options.hideStatus){ctx.fillStyle='rgba(7,10,12,.82)';ctx.fillRect(12,h-38,285,26);ctx.fillStyle='#d7cfba';ctx.font='12px Inter, system-ui';ctx.fillText(`${options.teamName} · ${placed.length} placed · ${Math.round(camera.zoom*100)}%`,22,h-21)}
