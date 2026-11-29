@@ -412,6 +412,8 @@ export function BlackGoldBattlefield({ canEdit = true }: { canEdit?: boolean }) 
         objectiveTitleScale: 2,
         objectiveGroupScale: 2,
         hideGrid: true,
+        hideFieldTint: true,
+        hideTerritoryCorners: true,
         hideCoordinates: true,
         hideStatus: true,
       })

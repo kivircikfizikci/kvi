@@ -15,6 +15,8 @@ interface BlackGoldRenderOptions {
   objectiveTitleScale?: number;
   objectiveGroupScale?: number;
   hideGrid?: boolean;
+  hideFieldTint?: boolean;
+  hideTerritoryCorners?: boolean;
   hideCoordinates?: boolean;
   hideStatus?: boolean;
 }
@@ -135,10 +137,10 @@ function objectiveIcon(ctx:CanvasRenderingContext2D,objective:BlackGoldObjective
 export function renderBlackGoldMap(ctx:CanvasRenderingContext2D,w:number,h:number,camera:BlackGoldCamera,participants:BlackGoldParticipant[],options:BlackGoldRenderOptions){
   const sand=ctx.createLinearGradient(0,0,w,h);sand.addColorStop(0,'#4a3b27');sand.addColorStop(.48,'#2f2b21');sand.addColorStop(1,'#211e19');ctx.fillStyle=sand;ctx.fillRect(0,0,w,h)
   const topLeft=projectBlackGold({x:-.5,y:-.5},camera,w,h),bottomRight=projectBlackGold({x:BGB_GRID_SIZE-.5,y:BGB_GRID_SIZE-.5},camera,w,h)
-  ctx.fillStyle='rgba(174,133,74,.13)';ctx.fillRect(topLeft.x,topLeft.y,bottomRight.x-topLeft.x,bottomRight.y-topLeft.y)
+  if(!options.hideFieldTint){ctx.fillStyle='rgba(174,133,74,.13)';ctx.fillRect(topLeft.x,topLeft.y,bottomRight.x-topLeft.x,bottomRight.y-topLeft.y)}
   ctx.save();ctx.beginPath();ctx.rect(topLeft.x,topLeft.y,bottomRight.x-topLeft.x,bottomRight.y-topLeft.y);ctx.clip()
   const blueCorner=[{x:128,y:0},{x:149,y:0},{x:149,y:21},{x:128,y:21}],redCorner=blueCorner.map(p=>({x:149-p.x,y:149-p.y}))
-  for(const [points,color] of [[blueCorner,'rgba(73,127,219,.2)'],[redCorner,'rgba(216,73,73,.2)']] as const){ctx.beginPath();points.forEach((point,index)=>{const p=projectBlackGold(point,camera,w,h);index?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y)});ctx.closePath();ctx.fillStyle=color;ctx.fill()}
+  if(!options.hideTerritoryCorners){for(const [points,color] of [[blueCorner,'rgba(73,127,219,.2)'],[redCorner,'rgba(216,73,73,.2)']] as const){ctx.beginPath();points.forEach((point,index)=>{const p=projectBlackGold(point,camera,w,h);index?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y)});ctx.closePath();ctx.fillStyle=color;ctx.fill()}}
   const corners=[unprojectBlackGold(0,0,camera,w,h),unprojectBlackGold(w,h,camera,w,h)],minX=Math.max(0,Math.floor(Math.min(corners[0].x,corners[1].x))),maxX=Math.min(BGB_GRID_SIZE,Math.ceil(Math.max(corners[0].x,corners[1].x))),minY=Math.max(0,Math.floor(Math.min(corners[0].y,corners[1].y))),maxY=Math.min(BGB_GRID_SIZE,Math.ceil(Math.max(corners[0].y,corners[1].y)))
   if(!options.hideGrid){const step=camera.zoom>=.45?1:camera.zoom>=.2?5:10;ctx.strokeStyle='rgba(236,218,177,.09)';ctx.lineWidth=1
     for(let x=Math.floor(minX/step)*step;x<=maxX;x+=step){const a=projectBlackGold({x:x-.5,y:minY-.5},camera,w,h),b=projectBlackGold({x:x-.5,y:maxY-.5},camera,w,h);ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke()}
