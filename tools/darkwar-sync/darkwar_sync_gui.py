@@ -12,6 +12,8 @@ from tkinter import messagebox, simpledialog, ttk
 import webbrowser
 
 from PIL import Image, ImageTk
+import win32con
+import win32gui
 
 import darkwar_sync
 from ocr_reader import OcrAccumulator, SCAN_TYPES, build_game_data, capture_darkwar_window, capture_darkwar_window_with_bounds, parse_image
@@ -41,9 +43,9 @@ class RegionSelector:
         self.canvas = tk.Canvas(self.window, width=self.display_width, height=self.display_height, cursor="crosshair", highlightthickness=0)
         self.canvas.pack(fill="both", expand=True)
         self.canvas.create_image(0, 0, image=self.photo, anchor="nw")
-        self.canvas.create_rectangle(12, 12, min(self.display_width - 12, 660), 74, fill="#080b10", outline="#ff9a5a", width=2, stipple="gray12")
-        self.canvas.create_text(28, 30, text="SELECT OCR AREA ON THE GAME", anchor="w", fill="#ff9a5a", font=("Segoe UI", 11, "bold"))
-        self.canvas.create_text(28, 55, text="Drag around the ranking rows · Esc/right-click cancels · Enter uses the full game window", anchor="w", fill="#f3f6fb", font=("Segoe UI", 9))
+        self.canvas.create_rectangle(0, 0, self.display_width, 82, fill="#080b10", outline="#ff9a5a", width=3, stipple="gray12")
+        self.canvas.create_text(self.display_width // 2, 28, text="SELECT OCR AREA ON THE GAME", anchor="center", fill="#ff9a5a", font=("Segoe UI", 12, "bold"))
+        self.canvas.create_text(self.display_width // 2, 56, text="Drag around the ranking rows  |  Esc/right-click cancels  |  Enter uses the full game window", anchor="center", fill="#f3f6fb", font=("Segoe UI", 9))
         self.canvas.bind("<ButtonPress-1>", self.press)
         self.canvas.bind("<B1-Motion>", self.drag)
         self.canvas.bind("<ButtonRelease-1>", self.release)
@@ -57,14 +59,28 @@ class RegionSelector:
         self.window.deiconify()
         self.window.lift()
         self.window.after_idle(self.activate)
+        self.window.after(180, self.activate)
+        self.window.after(500, self.activate)
 
     def activate(self):
         if not self.window.winfo_exists():
             return
+        hwnd = self.window.winfo_id()
+        win32gui.SetWindowPos(
+            hwnd, win32con.HWND_TOPMOST, 0, 0, 0, 0,
+            win32con.SWP_NOMOVE | win32con.SWP_NOSIZE | win32con.SWP_SHOWWINDOW,
+        )
         self.window.lift()
         self.window.attributes("-topmost", True)
-        self.window.focus_force()
-        self.window.grab_set()
+        try:
+            win32gui.SetForegroundWindow(hwnd)
+        except Exception:
+            pass
+        try:
+            self.window.focus_force()
+            self.window.grab_set()
+        except tk.TclError:
+            pass
 
     def close(self):
         if not self.window.winfo_exists():
@@ -219,7 +235,6 @@ class ScanDialog:
             return
         if self.selector is not None and self.selector.window.winfo_exists():
             self.selector.close()
-        self.window.withdraw()
         self.selector = RegionSelector(self.window, image, bounds, self.set_region)
 
     def set_region(self, region: tuple[int, int, int, int], image_size: tuple[int, int]):

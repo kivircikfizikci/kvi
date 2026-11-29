@@ -113,8 +113,25 @@ def find_darkwar_window() -> int:
     return max(matches, key=lambda hwnd: (win32gui.GetWindowRect(hwnd)[2] - win32gui.GetWindowRect(hwnd)[0]) * (win32gui.GetWindowRect(hwnd)[3] - win32gui.GetWindowRect(hwnd)[1]))
 
 
+def darkwar_client_bounds(hwnd: int | None = None) -> tuple[int, int, int, int]:
+    hwnd = hwnd or find_darkwar_window()
+    client_left, client_top, client_right, client_bottom = win32gui.GetClientRect(hwnd)
+    left, top = win32gui.ClientToScreen(hwnd, (client_left, client_top))
+    right, bottom = win32gui.ClientToScreen(hwnd, (client_right, client_bottom))
+    if right - left < 20 or bottom - top < 20:
+        raise RuntimeError("Dark War client area is too small to capture.")
+    return left, top, right, bottom
+
+
+def _capture_visible_game(hwnd: int | None = None) -> Image.Image:
+    # Dark War uses a DirectX surface. ImageGrab(window=hwnd) can return a
+    # stale cached frame (often a previously opened chat screen), so capture
+    # the actual visible client pixels instead.
+    return ImageGrab.grab(bbox=darkwar_client_bounds(hwnd), all_screens=True, include_layered_windows=True)
+
+
 def capture_darkwar_window(region: tuple[int, int, int, int] | None = None) -> Image.Image:
-    image = ImageGrab.grab(window=find_darkwar_window(), include_layered_windows=True)
+    image = _capture_visible_game(find_darkwar_window())
     if region is None:
         return image
     left, top, right, bottom = region
@@ -127,7 +144,8 @@ def capture_darkwar_window(region: tuple[int, int, int, int] | None = None) -> I
 
 def capture_darkwar_window_with_bounds() -> tuple[Image.Image, tuple[int, int, int, int]]:
     hwnd = find_darkwar_window()
-    return ImageGrab.grab(window=hwnd, include_layered_windows=True), win32gui.GetWindowRect(hwnd)
+    bounds = darkwar_client_bounds(hwnd)
+    return _capture_visible_game(hwnd), bounds
 
 
 def normalize_name(value: str) -> str:
