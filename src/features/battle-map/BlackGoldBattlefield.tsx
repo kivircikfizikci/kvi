@@ -17,7 +17,7 @@ import { blackGoldRosterIndex } from './blackGoldRoster'
 import { useMapPinch, zoomMapBetween } from './useMapPinch'
 import {
   BGB_DEFAULT_TIMING, bgbPhases, blackGoldPlanAt, formatBgbMinute,
-  blackGoldTacticalGroups, generateBlackGoldOpening, replaceBlackGoldPlayer, reserveOptions, validateBgbTiming,
+  blackGoldObjectiveName, blackGoldTacticalGroups, generateBlackGoldOpening, replaceBlackGoldPlayer, reserveOptions, validateBgbTiming,
 } from './blackGoldStrategy'
 import './black-gold.css'
 import './black-gold-timeline.css'
@@ -114,16 +114,20 @@ export function BlackGoldBattlefield({ canEdit = true }: { canEdit?: boolean }) 
   const briefingData = useMemo<BlackGoldBriefingData>(() => ({
     teamName: team.name,
     eventTime: team.eventTime,
-    groups: tacticalGroups.map(group => ({
-      label: group.label,
-      objective: group.objective,
-      color: group.members[0]?.row.slot.color || teamColor,
-      members: group.members.map(({ assignment, row }) => ({
-        name: nameOf(row.occupant),
-        color: row.slot.color || teamColor,
-        role: assignment.centerCrew ? 'Center crew' : assignment.buildingAction ? `${assignment.buildingAction} building` : 'Hold refinery',
-      })),
-    })),
+    groups: tacticalGroups.map(group => {
+      const buildingId = group.assignments.find(assignment => assignment.buildingId)?.buildingId
+      return {
+        label: group.label,
+        objective: group.objective,
+        secondaryObjective: buildingId ? blackGoldObjectiveName(buildingId) : undefined,
+        color: group.members[0]?.row.slot.color || teamColor,
+        members: group.members.map(({ assignment, row }) => ({
+          name: nameOf(row.occupant),
+          color: row.slot.color || teamColor,
+          role: assignment.centerCrew ? 'Center crew' : assignment.buildingAction ? `${assignment.buildingAction} building` : 'Hold refinery',
+        })),
+      }
+    }),
     reserves: reserves.map(nameOf),
     phases: phases.map(item => ({ time: formatBgbMinute(item.minute), name: item.name, instruction: item.instruction })),
   }), [team.name, team.eventTime, tacticalGroups, teamColor, reserves, phases, roster])
@@ -173,7 +177,7 @@ export function BlackGoldBattlefield({ canEdit = true }: { canEdit?: boolean }) 
   useEffect(() => {
     if (!briefingOpen || !briefingCanvasRef.current) return
     drawBriefing(briefingCanvasRef.current, briefingStyle)
-  }, [briefingOpen, briefingStyle, briefingData, markers, routes])
+  }, [briefingOpen, briefingStyle, briefingData])
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -392,16 +396,7 @@ export function BlackGoldBattlefield({ canEdit = true }: { canEdit?: boolean }) 
   }
 
   function drawBriefing(canvas: HTMLCanvasElement, style: BlackGoldBriefingStyle) {
-    const map = document.createElement('canvas')
-    map.width = 900
-    map.height = 1100
-    const mapContext = map.getContext('2d')
-    if (mapContext) {
-      renderBlackGoldMap(mapContext, map.width, map.height, blackGoldExportCamera(map.width, map.height), markers, {
-        exportMode: true, teamColor, teamName: team.name, routes,
-      })
-    }
-    renderBlackGoldBriefing(canvas, { ...briefingData, map }, style)
+    renderBlackGoldBriefing(canvas, briefingData, style)
   }
 
   function exportBriefing() {

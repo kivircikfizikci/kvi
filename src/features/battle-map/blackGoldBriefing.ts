@@ -9,6 +9,7 @@ export interface BlackGoldBriefingMember {
 export interface BlackGoldBriefingGroup {
   label: string
   objective: string
+  secondaryObjective?: string
   color: string
   members: BlackGoldBriefingMember[]
 }
@@ -25,7 +26,6 @@ export interface BlackGoldBriefingData {
   groups: BlackGoldBriefingGroup[]
   reserves: string[]
   phases: BlackGoldBriefingPhase[]
-  map?: HTMLCanvasElement
 }
 
 const GOLD = '#ffc52f'
@@ -118,10 +118,10 @@ function groupPanel(ctx: CanvasRenderingContext2D, group: BlackGoldBriefingGroup
   panel(ctx, x, y, width, height, group.color)
   ctx.fillStyle = group.color
   ctx.fillRect(x + 2, y + 2, 10, height - 4)
-  text(ctx, group.label.toUpperCase(), x + 28, y + (compact ? 25 : 34), width - 62, compact ? 23 : 30, '#fff', 950)
-  text(ctx, group.objective.toUpperCase(), x + 28, y + (compact ? 50 : 68), width - 55, compact ? 13 : 16, group.color, 850)
-  const top = y + (compact ? 70 : 100)
-  const lineHeight = compact ? 30 : 48
+  text(ctx, group.label.toUpperCase(), x + 28, y + (compact ? 21 : 34), width - 62, compact ? 19 : 30, '#fff', 950)
+  text(ctx, group.objective.toUpperCase(), x + 28, y + (compact ? 46 : 68), width - 55, compact ? 11 : 16, group.color, 850)
+  const top = y + (compact ? 65 : 100)
+  const lineHeight = compact ? 18 : 48
   group.members.forEach((member, index) => {
     const rowY = top + index * lineHeight
     ctx.strokeStyle = 'rgba(255,255,255,.18)'
@@ -130,9 +130,103 @@ function groupPanel(ctx: CanvasRenderingContext2D, group: BlackGoldBriefingGroup
     ctx.moveTo(x + 27, rowY + lineHeight / 2)
     ctx.lineTo(x + width - 20, rowY + lineHeight / 2)
     ctx.stroke()
-    text(ctx, member.name, x + 30, rowY, width * .58, compact ? 16 : 22, '#fff', 800)
-    text(ctx, member.role, x + width - 22, rowY, width * .33, compact ? 11 : 14, '#d7c78c', 750, 'right')
+    text(ctx, member.name, x + 30, rowY, width * .6, compact ? 13 : 22, '#fff', 800)
+    text(ctx, member.role, x + width - 22, rowY, width * .3, compact ? 9 : 14, '#d7c78c', 750, 'right')
   })
+}
+
+function tacticalSchematic(ctx: CanvasRenderingContext2D, data: BlackGoldBriefingData, x: number, y: number, width: number, height: number) {
+  ctx.save()
+  roundedRect(ctx, x, y, width, height, 10)
+  ctx.clip()
+  const field = ctx.createRadialGradient(x + width / 2, y + height / 2, 30, x + width / 2, y + height / 2, height * .7)
+  field.addColorStop(0, '#a64912')
+  field.addColorStop(.55, '#6f2b0d')
+  field.addColorStop(1, '#32160b')
+  ctx.fillStyle = field
+  ctx.fillRect(x, y, width, height)
+  ctx.strokeStyle = 'rgba(255,218,147,.17)'
+  ctx.lineWidth = 2
+  for (let step = 1; step < 4; step += 1) {
+    ctx.beginPath(); ctx.moveTo(x + width * step / 4, y); ctx.lineTo(x + width * step / 4, y + height); ctx.stroke()
+    ctx.beginPath(); ctx.moveTo(x, y + height * step / 4); ctx.lineTo(x + width, y + height * step / 4); ctx.stroke()
+  }
+
+  const center = { x: x + width / 2, y: y + height / 2 }
+  const positions = [
+    { x: x + width * .18, y: y + height * .15 },
+    { x: x + width * .15, y: y + height * .5 },
+    { x: x + width * .18, y: y + height * .85 },
+    { x: x + width * .82, y: y + height * .15 },
+    { x: x + width * .85, y: y + height * .5 },
+    { x: x + width * .82, y: y + height * .85 },
+  ]
+
+  data.groups.slice(0, 6).forEach((group, index) => {
+    const point = positions[index]
+    const angle = Math.atan2(center.y - point.y, center.x - point.x)
+    const start = { x: point.x + Math.cos(angle) * 92, y: point.y + Math.sin(angle) * 55 }
+    const end = { x: center.x - Math.cos(angle) * 100, y: center.y - Math.sin(angle) * 72 }
+    ctx.save()
+    ctx.strokeStyle = group.color
+    ctx.fillStyle = group.color
+    ctx.shadowColor = group.color
+    ctx.shadowBlur = 12
+    ctx.lineWidth = 7
+    ctx.lineCap = 'round'
+    ctx.beginPath(); ctx.moveTo(start.x, start.y); ctx.quadraticCurveTo((start.x + end.x) / 2, (start.y + end.y) / 2 - 18, end.x, end.y); ctx.stroke()
+    ctx.beginPath()
+    ctx.moveTo(end.x, end.y)
+    ctx.lineTo(end.x - 18 * Math.cos(angle - .55), end.y - 18 * Math.sin(angle - .55))
+    ctx.lineTo(end.x - 18 * Math.cos(angle + .55), end.y - 18 * Math.sin(angle + .55))
+    ctx.closePath(); ctx.fill(); ctx.restore()
+  })
+
+  data.groups.slice(0, 6).forEach((group, index) => {
+    const point = positions[index]
+    const cardX = point.x - 88
+    const cardY = point.y - 55
+    ctx.save()
+    roundedRect(ctx, cardX, cardY, 176, 110, 15)
+    const card = ctx.createLinearGradient(cardX, cardY, cardX, cardY + 110)
+    card.addColorStop(0, '#ffad27')
+    card.addColorStop(1, '#b64a10')
+    ctx.fillStyle = card
+    ctx.shadowColor = group.color
+    ctx.shadowBlur = 18
+    ctx.fill()
+    ctx.shadowBlur = 0
+    ctx.strokeStyle = group.color
+    ctx.lineWidth = 4
+    ctx.stroke()
+    text(ctx, group.objective.replace(/Oil /i, ''), point.x, cardY + 28, 154, 17, '#17100a', 950, 'center')
+    text(ctx, 'REFINERY', point.x, cardY + 57, 145, 20, '#fff7de', 950, 'center')
+    if (group.secondaryObjective) text(ctx, group.secondaryObjective, point.x, cardY + 83, 150, 11, '#2b1608', 850, 'center')
+    roundedRect(ctx, point.x - 55, cardY + 91, 110, 35, 12)
+    ctx.fillStyle = group.color
+    ctx.shadowColor = group.color
+    ctx.shadowBlur = 10
+    ctx.fill()
+    ctx.shadowBlur = 0
+    text(ctx, group.label.toUpperCase(), point.x, cardY + 108, 100, 16, '#090909', 950, 'center')
+    ctx.restore()
+  })
+
+  ctx.save()
+  roundedRect(ctx, center.x - 102, center.y - 72, 204, 144, 20)
+  ctx.fillStyle = '#f07a17'
+  ctx.shadowColor = GOLD
+  ctx.shadowBlur = 28
+  ctx.fill()
+  ctx.shadowBlur = 0
+  ctx.strokeStyle = '#ffe26d'
+  ctx.lineWidth = 5
+  ctx.stroke()
+  text(ctx, 'ALLOY FACTORY', center.x, center.y - 33, 184, 22, '#1b0d04', 950, 'center')
+  text(ctx, 'GOLD BALL', center.x, center.y + 1, 170, 18, '#fff7cf', 950, 'center')
+  text(ctx, 'CENTER CREW', center.x, center.y + 36, 150, 15, '#331605', 900, 'center')
+  ctx.restore()
+  ctx.restore()
 }
 
 function reservePanel(ctx: CanvasRenderingContext2D, data: BlackGoldBriefingData, x: number, y: number, width: number, height: number) {
@@ -180,13 +274,7 @@ function renderBattle(ctx: CanvasRenderingContext2D, data: BlackGoldBriefingData
 
   panel(ctx, 382, 185, 650, 900, ORANGE)
   text(ctx, 'TACTICAL MAP', 707, 217, 580, 25, '#fff2c7', 950, 'center')
-  if (data.map) {
-    ctx.save()
-    roundedRect(ctx, 398, 246, 618, 820, 10)
-    ctx.clip()
-    ctx.drawImage(data.map, 398, 246, 618, 820)
-    ctx.restore()
-  }
+  tacticalSchematic(ctx, data, 398, 246, 618, 820)
 
   panel(ctx, 1056, 185, 356, 900)
   text(ctx, 'TIMELINE & ACTIONS', 1234, 220, 320, 24, GOLD, 950, 'center')
