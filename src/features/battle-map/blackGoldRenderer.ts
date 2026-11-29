@@ -10,6 +10,9 @@ interface BlackGoldRenderOptions {
   teamColor: string;
   teamName: string;
   routes?: { from: {x:number;y:number}; to: {x:number;y:number}; color: string; highlighted: boolean }[];
+  objectiveGroups?: Record<string, string>;
+  hideCoordinates?: boolean;
+  hideStatus?: boolean;
 }
 const objectiveColors={
   'golden-ball':'#f6c84a',
@@ -118,7 +121,7 @@ export function renderBlackGoldMap(ctx:CanvasRenderingContext2D,w:number,h:numbe
   ctx.restore()
   const scale=Math.max(.72,Math.min(1.35,camera.zoom*3.8))
   const showLabels=camera.zoom>=.13||Boolean(options.exportMode)
-  const showCoordinates=camera.zoom>=.38||Boolean(options.exportMode)
+  const showCoordinates=!options.hideCoordinates&&(camera.zoom>=.38||Boolean(options.exportMode))
   const blocked: BlackGoldRect[] = [{ minX: 12, maxX: 297, minY: h - 38, maxY: h - 12 }];
   const objectiveLabels: MapLabel[] = [];
   for(const objective of BLACK_GOLD_OBJECTIVES){
@@ -127,7 +130,12 @@ export function renderBlackGoldMap(ctx:CanvasRenderingContext2D,w:number,h:numbe
     const p=projectBlackGold(objective,camera,w,h)
     objectiveIcon(ctx,objective,p.x,p.y,scale)
     blocked.push(footprint(p.x,p.y,36*scale))
-    if(showLabels) objectiveLabels.push({ anchor:p, title:objective.name, color, subtitle:showCoordinates?`X:${objective.x}  Y:${objective.y}`:undefined })
+    if(showLabels) objectiveLabels.push({
+      anchor:p,
+      title:objective.name,
+      color,
+      subtitle:options.objectiveGroups?.[objective.id] ?? (showCoordinates?`X:${objective.x}  Y:${objective.y}`:undefined),
+    })
   }
   const placed=participants.filter(participant=>participant.x!==undefined&&participant.y!==undefined)
   for (const route of options.routes ?? []) {
@@ -168,5 +176,5 @@ export function renderBlackGoldMap(ctx:CanvasRenderingContext2D,w:number,h:numbe
   participantLabels.sort((a,b)=>Number(b.selected)-Number(a.selected))
   drawBlackGoldLabels(ctx,w,h,[...participantLabels,...objectiveLabels],blocked)
   if(options.pointer&&camera.zoom>=.2){const x=Math.round(options.pointer.x),y=Math.round(options.pointer.y),p=projectBlackGold({x,y},camera,w,h),size=BGB_TILE_SIZE*camera.zoom;ctx.strokeStyle='#ffe08a';ctx.lineWidth=2;ctx.strokeRect(p.x-size/2,p.y-size/2,size,size);ctx.fillStyle='#ffe7a8';ctx.font='11px Inter, system-ui';ctx.fillText(`${x}, ${y}`,p.x+8,p.y-8)}
-  ctx.fillStyle='rgba(7,10,12,.82)';ctx.fillRect(12,h-38,285,26);ctx.fillStyle='#d7cfba';ctx.font='12px Inter, system-ui';ctx.fillText(`${options.teamName} · ${placed.length} placed · ${Math.round(camera.zoom*100)}%`,22,h-21)
+  if(!options.hideStatus){ctx.fillStyle='rgba(7,10,12,.82)';ctx.fillRect(12,h-38,285,26);ctx.fillStyle='#d7cfba';ctx.font='12px Inter, system-ui';ctx.fillText(`${options.teamName} · ${placed.length} placed · ${Math.round(camera.zoom*100)}%`,22,h-21)}
 }

@@ -396,7 +396,21 @@ export function BlackGoldBattlefield({ canEdit = true }: { canEdit?: boolean }) 
   }
 
   function drawBriefing(canvas: HTMLCanvasElement, style: BlackGoldBriefingStyle) {
-    renderBlackGoldBriefing(canvas, briefingData, style)
+    const map = document.createElement('canvas')
+    map.width = 900
+    map.height = 1200
+    const mapContext = map.getContext('2d')
+    if (mapContext) {
+      renderBlackGoldMap(mapContext, map.width, map.height, blackGoldExportCamera(map.width, map.height), [], {
+        exportMode: true,
+        teamColor,
+        teamName: team.name,
+        objectiveGroups: Object.fromEntries(tacticalGroups.map(group => [group.id, group.label])),
+        hideCoordinates: true,
+        hideStatus: true,
+      })
+    }
+    renderBlackGoldBriefing(canvas, { ...briefingData, map }, style)
   }
 
   function exportBriefing() {

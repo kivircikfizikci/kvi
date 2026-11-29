@@ -26,6 +26,7 @@ export interface BlackGoldBriefingData {
   groups: BlackGoldBriefingGroup[]
   reserves: string[]
   phases: BlackGoldBriefingPhase[]
+  map?: HTMLCanvasElement
 }
 
 const GOLD = '#ffc52f'
@@ -274,7 +275,13 @@ function renderBattle(ctx: CanvasRenderingContext2D, data: BlackGoldBriefingData
 
   panel(ctx, 382, 185, 650, 900, ORANGE)
   text(ctx, 'TACTICAL MAP', 707, 217, 580, 25, '#fff2c7', 950, 'center')
-  tacticalSchematic(ctx, data, 398, 246, 618, 820)
+  if (data.map) {
+    ctx.save()
+    roundedRect(ctx, 398, 246, 618, 820, 10)
+    ctx.clip()
+    ctx.drawImage(data.map, 398, 246, 618, 820)
+    ctx.restore()
+  }
 
   panel(ctx, 1056, 185, 356, 900)
   text(ctx, 'TIMELINE & ACTIONS', 1234, 220, 320, 24, GOLD, 950, 'center')
