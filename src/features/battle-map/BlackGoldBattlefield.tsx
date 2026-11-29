@@ -1,4 +1,4 @@
-import { Clock3, Crosshair, Download, Lock, MapPin, Pencil, Trash2, Unlock, UserPlus, Users, ZoomIn, ZoomOut } from 'lucide-react'
+import { Clock3, Crosshair, Download, ImageDown, Lock, MapPin, Pencil, Trash2, Unlock, UserPlus, Users, ZoomIn, ZoomOut } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent } from 'react'
 import { liveQuery } from 'dexie'
 import { Badge, Button, Input, Modal, NativeSelect } from '../../components/ui'
@@ -12,6 +12,7 @@ import {
   type BlackGoldPoint, unprojectBlackGold, validateBlackGoldPosition,
 } from './blackGoldGeometry'
 import { renderBlackGoldMap } from './blackGoldRenderer'
+import { renderBlackGoldBriefing, type BlackGoldBriefingData, type BlackGoldBriefingStyle } from './blackGoldBriefing'
 import { blackGoldRosterIndex } from './blackGoldRoster'
 import { useMapPinch, zoomMapBetween } from './useMapPinch'
 import {
@@ -43,6 +44,7 @@ type Drag = {
 
 export function BlackGoldBattlefield({ canEdit = true }: { canEdit?: boolean }) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
+  const briefingCanvasRef = useRef<HTMLCanvasElement>(null)
   const wrapRef = useRef<HTMLDivElement>(null)
   const drag = useRef<Drag | null>(null)
   const saveQueue = useRef(Promise.resolve())
@@ -62,6 +64,8 @@ export function BlackGoldBattlefield({ canEdit = true }: { canEdit?: boolean }) 
   const [playerId, setPlayerId] = useState('')
   const [role, setRole] = useState<BlackGoldParticipantRole>('active')
   const [replacement, setReplacement] = useState<{ slotId: string; reserveId: string }>()
+  const [briefingOpen, setBriefingOpen] = useState(false)
+  const [briefingStyle, setBriefingStyle] = useState<BlackGoldBriefingStyle>('battle')
   const players = usePlannerStore(state => state.players)
   const roster = useMemo(() => blackGoldRosterIndex(players), [players])
   const team = teams.find(item => item.id === activeTeamId)!
@@ -107,6 +111,22 @@ export function BlackGoldBattlefield({ canEdit = true }: { canEdit?: boolean }) 
     ? [{ ...row.route, color: row.slot.color || teamColor, highlighted: row.slot.id === selectedId }]
     : [])
   const placed = markers.filter(item => item.x !== undefined && item.y !== undefined)
+  const briefingData = useMemo<BlackGoldBriefingData>(() => ({
+    teamName: team.name,
+    eventTime: team.eventTime,
+    groups: tacticalGroups.map(group => ({
+      label: group.label,
+      objective: group.objective,
+      color: group.members[0]?.row.slot.color || teamColor,
+      members: group.members.map(({ assignment, row }) => ({
+        name: nameOf(row.occupant),
+        color: row.slot.color || teamColor,
+        role: assignment.centerCrew ? 'Center crew' : assignment.buildingAction ? `${assignment.buildingAction} building` : 'Hold refinery',
+      })),
+    })),
+    reserves: reserves.map(nameOf),
+    phases: phases.map(item => ({ time: formatBgbMinute(item.minute), name: item.name, instruction: item.instruction })),
+  }), [team.name, team.eventTime, tacticalGroups, teamColor, reserves, phases, roster])
 
   useEffect(() => {
     const subscription = liveQuery(() => db.blackGoldTeams.toArray()).subscribe({
@@ -149,6 +169,11 @@ export function BlackGoldBattlefield({ canEdit = true }: { canEdit?: boolean }) 
       selectedId, teamColor, teamName: team.name, routes: arrows,
     })
   }, [size, camera, markers, selectedId, teamColor, team.name, plan])
+
+  useEffect(() => {
+    if (!briefingOpen || !briefingCanvasRef.current) return
+    drawBriefing(briefingCanvasRef.current, briefingStyle)
+  }, [briefingOpen, briefingStyle, briefingData, markers, routes])
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -366,6 +391,33 @@ export function BlackGoldBattlefield({ canEdit = true }: { canEdit?: boolean }) 
     }, 'image/png')
   }
 
+  function drawBriefing(canvas: HTMLCanvasElement, style: BlackGoldBriefingStyle) {
+    const map = document.createElement('canvas')
+    map.width = 900
+    map.height = 1100
+    const mapContext = map.getContext('2d')
+    if (mapContext) {
+      renderBlackGoldMap(mapContext, map.width, map.height, blackGoldExportCamera(map.width, map.height), markers, {
+        exportMode: true, teamColor, teamName: team.name, routes,
+      })
+    }
+    renderBlackGoldBriefing(canvas, { ...briefingData, map }, style)
+  }
+
+  function exportBriefing() {
+    const canvas = document.createElement('canvas')
+    drawBriefing(canvas, briefingStyle)
+    canvas.toBlob(blob => {
+      if (!blob) return
+      const url = URL.createObjectURL(blob)
+      const anchor = document.createElement('a')
+      anchor.href = url
+      anchor.download = `kvi-bgb-${team.id}-${briefingStyle}-briefing.png`
+      anchor.click()
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+    }, 'image/png')
+  }
+
   const teamTabs = (className: string) => <div className={`bgb-team-tabs ${className}`} role="group" aria-label="Match roster">
     {teams.map(item => <button key={item.id} className={item.id === activeTeamId ? 'active' : ''} aria-pressed={item.id === activeTeamId} onClick={() => switchTeam(item.id)}>
       <span>{item.name}</span><small>{item.eventTime || 'Time not set'}</small>
@@ -485,6 +537,7 @@ export function BlackGoldBattlefield({ canEdit = true }: { canEdit?: boolean }) 
           <Button variant="secondary" onClick={() => setCamera(blackGoldExportCamera(size.width, size.height))}><Crosshair />Fit</Button>
         </div>
         <span>Drag to pan · Pinch or scroll to zoom</span>
+        <Button variant="secondary" disabled={!tacticalGroups.length} onClick={() => setBriefingOpen(true)}><ImageDown />Briefing Image</Button>
         <Button onClick={exportPng}><Download />Export PNG</Button>
       </div>
       <section className="bgb-timeline" aria-label="Match timeline">
@@ -517,6 +570,20 @@ export function BlackGoldBattlefield({ canEdit = true }: { canEdit?: boolean }) 
         <canvas ref={canvasRef} aria-label="Black Gold Battlefield plan map" onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={cancelPointer} onLostPointerCapture={cancelPointer} onContextMenu={event => event.preventDefault()} />
       </div>
     </section>
+    <Modal open={briefingOpen} onOpenChange={setBriefingOpen} title="Export BGB Briefing" wide>
+      <div className="bgb-briefing-export">
+        <div className="bgb-briefing-style" role="group" aria-label="Briefing image layout">
+          <button type="button" className={briefingStyle === 'battle' ? 'active' : ''} aria-pressed={briefingStyle === 'battle'} onClick={() => setBriefingStyle('battle')}>
+            <strong>Battle plan</strong><small>Groups, tactical map, timeline and reserves</small>
+          </button>
+          <button type="button" className={briefingStyle === 'roster' ? 'active' : ''} aria-pressed={briefingStyle === 'roster'} onClick={() => setBriefingStyle('roster')}>
+            <strong>Roster board</strong><small>Six tactical groups and reserve list</small>
+          </button>
+        </div>
+        <div className="bgb-briefing-preview"><canvas ref={briefingCanvasRef} aria-label={`${team.name} ${briefingStyle} briefing preview`} /></div>
+        <div className="actions"><Button variant="secondary" onClick={() => setBriefingOpen(false)}>Cancel</Button><Button onClick={exportBriefing}><Download />Download PNG</Button></div>
+      </div>
+    </Modal>
     <Modal open={canEdit && Boolean(replacement)} onOpenChange={open => { if (!open) setReplacement(undefined) }} title="Replace Player">
       <div className="bgb-replacement">
         <p>{selected && nameOf(selected.occupant)} · {team.name} · {formatBgbMinute(minute)}</p>
