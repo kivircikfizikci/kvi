@@ -14,6 +14,7 @@ interface BlackGoldRenderOptions {
   objectiveScale?: number;
   objectiveTitleScale?: number;
   objectiveGroupScale?: number;
+  hideGrid?: boolean;
   hideCoordinates?: boolean;
   hideStatus?: boolean;
 }
@@ -139,9 +140,9 @@ export function renderBlackGoldMap(ctx:CanvasRenderingContext2D,w:number,h:numbe
   const blueCorner=[{x:128,y:0},{x:149,y:0},{x:149,y:21},{x:128,y:21}],redCorner=blueCorner.map(p=>({x:149-p.x,y:149-p.y}))
   for(const [points,color] of [[blueCorner,'rgba(73,127,219,.2)'],[redCorner,'rgba(216,73,73,.2)']] as const){ctx.beginPath();points.forEach((point,index)=>{const p=projectBlackGold(point,camera,w,h);index?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y)});ctx.closePath();ctx.fillStyle=color;ctx.fill()}
   const corners=[unprojectBlackGold(0,0,camera,w,h),unprojectBlackGold(w,h,camera,w,h)],minX=Math.max(0,Math.floor(Math.min(corners[0].x,corners[1].x))),maxX=Math.min(BGB_GRID_SIZE,Math.ceil(Math.max(corners[0].x,corners[1].x))),minY=Math.max(0,Math.floor(Math.min(corners[0].y,corners[1].y))),maxY=Math.min(BGB_GRID_SIZE,Math.ceil(Math.max(corners[0].y,corners[1].y)))
-  const step=camera.zoom>=.45?1:camera.zoom>=.2?5:10;ctx.strokeStyle='rgba(236,218,177,.09)';ctx.lineWidth=1
-  for(let x=Math.floor(minX/step)*step;x<=maxX;x+=step){const a=projectBlackGold({x:x-.5,y:minY-.5},camera,w,h),b=projectBlackGold({x:x-.5,y:maxY-.5},camera,w,h);ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke()}
-  for(let y=Math.floor(minY/step)*step;y<=maxY;y+=step){const a=projectBlackGold({x:minX-.5,y:y-.5},camera,w,h),b=projectBlackGold({x:maxX-.5,y:y-.5},camera,w,h);ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke()}
+  if(!options.hideGrid){const step=camera.zoom>=.45?1:camera.zoom>=.2?5:10;ctx.strokeStyle='rgba(236,218,177,.09)';ctx.lineWidth=1
+    for(let x=Math.floor(minX/step)*step;x<=maxX;x+=step){const a=projectBlackGold({x:x-.5,y:minY-.5},camera,w,h),b=projectBlackGold({x:x-.5,y:maxY-.5},camera,w,h);ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke()}
+    for(let y=Math.floor(minY/step)*step;y<=maxY;y+=step){const a=projectBlackGold({x:minX-.5,y:y-.5},camera,w,h),b=projectBlackGold({x:maxX-.5,y:y-.5},camera,w,h);ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke()}}
   ctx.restore()
   const scale=Math.max(.72,Math.min(1.35,camera.zoom*3.8))
   const showLabels=camera.zoom>=.13||Boolean(options.exportMode)

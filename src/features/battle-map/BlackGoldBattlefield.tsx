@@ -170,7 +170,7 @@ export function BlackGoldBattlefield({ canEdit = true }: { canEdit?: boolean }) 
       ...row.route, color: row.slot.color || teamColor, highlighted: row.slot.id === selectedId,
     }] : [])
     renderBlackGoldMap(ctx, size.width, size.height, camera, markers, {
-      selectedId, teamColor, teamName: team.name, routes: arrows,
+      selectedId, teamColor, teamName: team.name, routes: arrows, objectiveScale: 1.75,
     })
   }, [size, camera, markers, selectedId, teamColor, team.name, plan])
 
@@ -409,8 +409,9 @@ export function BlackGoldBattlefield({ canEdit = true }: { canEdit?: boolean }) 
         teamName: team.name,
         objectiveGroups: Object.fromEntries(tacticalGroups.map(group => [group.id, group.label])),
         objectiveScale: 4 / .88,
-        objectiveTitleScale: 4,
-        objectiveGroupScale: 4,
+        objectiveTitleScale: 2,
+        objectiveGroupScale: 2,
+        hideGrid: true,
         hideCoordinates: true,
         hideStatus: true,
       })
