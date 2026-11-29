@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { BlackGoldParticipant, BlackGoldTeam } from "../../types";
 import { validateBlackGoldPosition } from "./blackGoldGeometry";
-import { BGB_PHASES, bgbPhases, blackGoldPlanAt, generateBlackGoldOpening, replaceBlackGoldPlayer, reserveOptions, validateBgbTiming } from "./blackGoldStrategy";
+import { BGB_PHASES, bgbPhases, blackGoldPlanAt, blackGoldTacticalGroups, generateBlackGoldOpening, replaceBlackGoldPlayer, reserveOptions, validateBgbTiming } from "./blackGoldStrategy";
 
 const members: BlackGoldParticipant[] = Array.from({ length: 22 }, (_, index) => ({
   id: String(index),
@@ -34,6 +34,15 @@ describe("Black Gold opening and timeline", () => {
         expect(validateBlackGoldPosition(item.x!, item.y!, placed, item.id)).toBeNull();
       }
     }
+  });
+
+  it("exposes every starter in a named tactical group", () => {
+    const groups = blackGoldTacticalGroups(createPlan());
+    expect(groups.map(group => group.label)).toEqual(["Group A", "Group B", "Group C", "Group D", "Group E", "Group F"]);
+    expect(groups.every(group => group.objective.includes("Refinery"))).toBe(true);
+    expect(groups.flatMap(group => group.assignments.map(row => row.participantId)).sort()).toEqual(
+      members.filter(item => item.role === "active").map(item => item.id).sort(),
+    );
   });
 
   it("preserves locked opening positions", () => {

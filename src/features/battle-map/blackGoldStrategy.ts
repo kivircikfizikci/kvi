@@ -32,12 +32,34 @@ const buildingJobs = [
 const objectives = new Map(BLACK_GOLD_OBJECTIVES.map(value => [value.id, value]));
 const pointOf = (item: BlackGoldParticipant): BlackGoldPoint | undefined =>
   item.x === undefined || item.y === undefined ? undefined : { x: item.x, y: item.y };
-const objectiveName = (id: string) => {
+export const blackGoldObjectiveName = (id: string) => {
   const direction = id.replace(/^(oil-refinery-|field-hospital-|military-center-)/, "")
     .split("-").map(part => part[0].toUpperCase() + part.slice(1)).join("-");
   const name = objectives.get(id)?.name.replace("Military Center", "Military Base") ?? "";
   return `${direction} ${name}`;
 };
+
+export interface BlackGoldTacticalGroup {
+  id: string;
+  label: string;
+  objective: string;
+  assignments: BlackGoldAssignment[];
+}
+
+export function blackGoldTacticalGroups(team: BlackGoldTeam): BlackGoldTacticalGroup[] {
+  const groups = new Map<string, BlackGoldAssignment[]>();
+  for (const assignment of team.strategy ?? []) {
+    const rows = groups.get(assignment.refineryId) ?? [];
+    rows.push(assignment);
+    groups.set(assignment.refineryId, rows);
+  }
+  return [...groups].map(([id, assignments], index) => ({
+    id,
+    label: `Group ${String.fromCharCode(65 + index)}`,
+    objective: blackGoldObjectiveName(id),
+    assignments,
+  }));
+}
 const oppositeBuilding = (id: string) => {
   const prefix = id.startsWith("field-hospital-") ? "field-hospital-" : "military-center-";
   return prefix + opposite[id.slice(prefix.length)];
@@ -172,7 +194,7 @@ function placementsAt(team: BlackGoldTeam, minute: number) {
   const orders = active.map(slot => {
     const job = jobs.get(slot.id);
     if (!job || !pointOf(slot)) return { slot, task: "No tactical assignment" };
-    const hold = `Hold ${objectiveName(job.refineryId)}`;
+    const hold = `Hold ${blackGoldObjectiveName(job.refineryId)}`;
     if (center && job.centerCrew) {
       return {
         slot,
@@ -184,7 +206,7 @@ function placementsAt(team: BlackGoldTeam, minute: number) {
       return {
         slot,
         target: objectives.get(job.buildingId),
-        task: `${minute < firstBall - 3 ? job.buildingAction : "Hold or reinforce"} ${objectiveName(job.buildingId)}${minute < firstBall - 3 ? " on unlock" : ""}`,
+        task: `${minute < firstBall - 3 ? job.buildingAction : "Hold or reinforce"} ${blackGoldObjectiveName(job.buildingId)}${minute < firstBall - 3 ? " on unlock" : ""}`,
       };
     }
     return { slot, task: hold };

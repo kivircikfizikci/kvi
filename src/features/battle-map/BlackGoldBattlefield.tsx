@@ -1,5 +1,5 @@
 import { Clock3, Crosshair, Download, Lock, MapPin, Pencil, Trash2, Unlock, UserPlus, Users, ZoomIn, ZoomOut } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent } from 'react'
 import { liveQuery } from 'dexie'
 import { Badge, Button, Input, Modal, NativeSelect } from '../../components/ui'
 import { db } from '../../db'
@@ -16,7 +16,7 @@ import { blackGoldRosterIndex } from './blackGoldRoster'
 import { useMapPinch, zoomMapBetween } from './useMapPinch'
 import {
   BGB_DEFAULT_TIMING, bgbPhases, blackGoldPlanAt, formatBgbMinute,
-  generateBlackGoldOpening, replaceBlackGoldPlayer, reserveOptions, validateBgbTiming,
+  blackGoldTacticalGroups, generateBlackGoldOpening, replaceBlackGoldPlayer, reserveOptions, validateBgbTiming,
 } from './blackGoldStrategy'
 import './black-gold.css'
 import './black-gold-timeline.css'
@@ -83,6 +83,16 @@ export function BlackGoldBattlefield({ canEdit = true }: { canEdit?: boolean }) 
   const hasSubstitutions = Boolean(team.substitutions?.length)
   const editableOpening = canEdit && loaded && !hasSubstitutions
   const plan = useMemo(() => blackGoldPlanAt(team, minute), [team, minute])
+  const tacticalGroups = useMemo(() => blackGoldTacticalGroups(team).map(group => ({
+    ...group,
+    members: group.assignments.flatMap(assignment => {
+      const row = plan.find(item => item.slot.id === assignment.participantId)
+      return row ? [{ assignment, row }] : []
+    }),
+  })), [team, plan])
+  const groupBySlot = useMemo(() => new Map(tacticalGroups.flatMap(group =>
+    group.members.map(member => [member.row.slot.id, group] as const),
+  )), [tacticalGroups])
   const selected = plan.find(row => row.slot.id === selectedId)
   const timing = team.timing ?? BGB_DEFAULT_TIMING
   const phases = bgbPhases(timing)
@@ -412,6 +422,18 @@ export function BlackGoldBattlefield({ canEdit = true }: { canEdit?: boolean }) 
         </NativeSelect></label>
         <Button disabled={!rosterOptions.some(player => player.id === playerId)} onClick={addMember}><UserPlus />Add to {team.name}</Button>
       </section>}
+      <section className="bgb-groups-section" aria-label="Tactical group assignments">
+        <h3>Tactical groups <span>{tacticalGroups.length || '—'}</span></h3>
+        {tacticalGroups.map(group => <article key={group.id} className="bgb-group-card" style={{ '--group-color': group.members[0]?.row.slot.color || teamColor } as CSSProperties}>
+          <header><i /><span><strong>{group.label}</strong><small>{group.objective}</small></span><b>{group.members.length}</b></header>
+          <div>{group.members.map(({ assignment, row }) => <button key={row.slot.id} type="button" className={selectedId === row.slot.id ? 'active' : ''} onClick={() => {
+            setSelectedId(row.slot.id)
+            const point = row.point
+            if (point) setCamera(current => ({ ...point, zoom: Math.max(current.zoom, .28) }))
+          }}><span>{nameOf(row.occupant)}</span><small>{assignment.centerCrew ? 'Center crew' : assignment.buildingAction ? `${assignment.buildingAction} building` : 'Hold refinery'}</small></button>)}</div>
+        </article>)}
+        {!tacticalGroups.length && <p className="map-empty">Generate the opening plan to assign Groups A–F.</p>}
+      </section>
       <section className="bgb-roster-section">
         <h3>Active roster <span>{plan.length}/{BGB_ACTIVE_LIMIT}</span></h3>
         {plan.map(row => <div key={row.slot.id} className={`bgb-roster-row ${selectedId === row.slot.id ? 'active' : ''}`}>
@@ -422,7 +444,7 @@ export function BlackGoldBattlefield({ canEdit = true }: { canEdit?: boolean }) 
           }}>
             <i style={{ background: row.slot.color || teamColor }} />
             <span><strong>{nameOf(row.occupant)}{powerOf(row.occupant) != null ? ` (${formatPower(powerOf(row.occupant))})` : ''}</strong>
-              <small>{row.point ? `X:${row.point.x} · Y:${row.point.y}` : 'Not placed'}</small></span>
+              <small>{groupBySlot.get(row.slot.id) ? `${groupBySlot.get(row.slot.id)!.label} · ` : ''}{row.point ? `X:${row.point.x} · Y:${row.point.y}` : 'Not placed'}</small></span>
             <MapPin />
           </button>
           {editableOpening && <div className="bgb-row-actions">

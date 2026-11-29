@@ -20,6 +20,22 @@
 .mode-switch button:disabled{cursor:not-allowed;opacity:.38}
 .bgb-add-form h3 svg{width:15px}
 .bgb-add-form>label{display:flex}
+.bgb-groups-section{padding:11px 10px;border-bottom:1px solid var(--line);background:#0b1119}
+.bgb-groups-section>h3{display:flex;justify-content:space-between;margin:0 2px 8px;text-transform:uppercase;letter-spacing:.07em;color:#c5ceda;font-size:.8rem}
+.bgb-groups-section>h3 span{color:#e5ad51}
+.bgb-group-card{margin-top:7px;border:1px solid #283442;border-left:3px solid var(--group-color);border-radius:7px;background:#0e151f;overflow:hidden}
+.bgb-group-card>header{display:grid;grid-template-columns:8px minmax(0,1fr) auto;gap:8px;align-items:center;padding:8px 9px;border-bottom:1px solid #202b38}
+.bgb-group-card>header i{width:8px;height:28px;border-radius:4px;background:var(--group-color)}
+.bgb-group-card>header span,.bgb-group-card>header strong,.bgb-group-card>header small{display:block;min-width:0}
+.bgb-group-card>header strong{color:#eef3f8;font-size:.8rem}
+.bgb-group-card>header small{margin-top:2px;color:#8391a3;font-size:.72rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bgb-group-card>header b{display:grid;place-items:center;min-width:25px;height:25px;border-radius:13px;background:#1e2937;color:#f5bd69;font-size:.76rem}
+.bgb-group-card>div{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:#202b38}
+.bgb-group-card button{min-width:0;padding:7px 8px;border:0;background:#0d141d;color:#dce4ed;text-align:left}
+.bgb-group-card button:hover,.bgb-group-card button.active{background:#222116;color:#ffd49a}
+.bgb-group-card button span,.bgb-group-card button small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bgb-group-card button span{font-size:.78rem;font-weight:750}
+.bgb-group-card button small{margin-top:2px;color:#78879a;font-size:.7rem}
 .bgb-roster-section{padding:11px 10px;border-bottom:1px solid var(--line)}
 .bgb-roster-section h3{display:flex;justify-content:space-between;margin:0 2px 7px;text-transform:uppercase;letter-spacing:.07em;color:#c5ceda;font-size:.7rem}
 .bgb-roster-section h3 span{color:#e5ad51}
