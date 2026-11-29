@@ -6,7 +6,7 @@ The Windows helper reads only the ranking rows currently visible in the Dark War
 
 1. Open Dark War and the list you want to collect.
 2. Run **KVI-DarkWar-Sync.exe** and click **Scan** beside the matching category.
-3. In the screenshot selector, drag a rectangle around the ranking rows. Include the name and CP/Kills/Level columns, but exclude unrelated game UI where possible.
+3. A borderless selector appears directly over the Dark War window. Drag a rectangle around the ranking rows; include the name and CP/Kills/Level columns, but exclude unrelated game UI where possible. Press Escape or right-click to cancel.
 4. Scroll the game list yourself. Pause briefly after each move so the current rows can be read.
 5. Click **Stop & review**. Correct or remove any uncertain rows, then click **Approve & keep**.
 6. Repeat for the other categories and click **Save Game Data JSON**.

@@ -13,48 +13,48 @@ import webbrowser
 from PIL import Image, ImageTk
 
 import darkwar_sync
-from ocr_reader import OcrAccumulator, SCAN_TYPES, build_game_data, capture_darkwar_window, parse_image
+from ocr_reader import OcrAccumulator, SCAN_TYPES, build_game_data, capture_darkwar_window, capture_darkwar_window_with_bounds, parse_image
 
 
 DEFAULT_SITE = "https://kivircikfizikci.github.io/kvi/"
 
 
 class RegionSelector:
-    def __init__(self, owner: tk.Misc, image: Image.Image, on_selected):
-        self.image, self.on_selected = image, on_selected
+    def __init__(self, owner: tk.Misc, image: Image.Image, bounds: tuple[int, int, int, int], on_selected):
+        self.owner, self.image, self.on_selected = owner, image, on_selected
         self.start: tuple[int, int] | None = None
         self.rectangle = None
+        left, top, right, bottom = bounds
+        self.display_width = max(1, right - left)
+        self.display_height = max(1, bottom - top)
+        self.scale_x = image.width / self.display_width
+        self.scale_y = image.height / self.display_height
         self.window = tk.Toplevel(owner)
-        self.window.title("Select OCR scan area")
-        self.window.configure(bg="#090c12")
+        self.window.overrideredirect(True)
+        self.window.geometry(f"{self.display_width}x{self.display_height}+{left}+{top}")
+        self.window.configure(bg="#000000")
         self.window.transient(owner)
         self.window.grab_set()
-        self.window.protocol("WM_DELETE_WINDOW", self.cancel)
-        max_width = max(400, self.window.winfo_screenwidth() - 100)
-        max_height = max(400, self.window.winfo_screenheight() - 180)
-        self.scale = min(1.0, max_width / image.width, max_height / image.height)
-        display_size = (max(1, round(image.width * self.scale)), max(1, round(image.height * self.scale)))
-        display = image if self.scale == 1 else image.resize(display_size, Image.Resampling.LANCZOS)
+        self.window.attributes("-topmost", True)
+        display_size = (self.display_width, self.display_height)
+        display = image if image.size == display_size else image.resize(display_size, Image.Resampling.LANCZOS)
         self.photo = ImageTk.PhotoImage(display)
-        tk.Label(
-            self.window,
-            text="Drag a rectangle around the ranking rows only. Include player/alliance names and the value column.",
-            bg="#10151e", fg="#f3f6fb", font=("Segoe UI", 10, "bold"), padx=16, pady=12,
-        ).pack(fill="x")
-        self.canvas = tk.Canvas(self.window, width=display_size[0], height=display_size[1], cursor="crosshair", highlightthickness=0)
-        self.canvas.pack(padx=14, pady=14)
+        self.canvas = tk.Canvas(self.window, width=self.display_width, height=self.display_height, cursor="crosshair", highlightthickness=0)
+        self.canvas.pack(fill="both", expand=True)
         self.canvas.create_image(0, 0, image=self.photo, anchor="nw")
+        self.canvas.create_rectangle(12, 12, min(self.display_width - 12, 660), 74, fill="#080b10", outline="#ff9a5a", width=2, stipple="gray12")
+        self.canvas.create_text(28, 30, text="SELECT OCR AREA ON THE GAME", anchor="w", fill="#ff9a5a", font=("Segoe UI", 11, "bold"))
+        self.canvas.create_text(28, 55, text="Drag around the ranking rows · Esc/right-click cancels · Enter uses the full game window", anchor="w", fill="#f3f6fb", font=("Segoe UI", 9))
         self.canvas.bind("<ButtonPress-1>", self.press)
         self.canvas.bind("<B1-Motion>", self.drag)
         self.canvas.bind("<ButtonRelease-1>", self.release)
-        actions = tk.Frame(self.window, bg="#090c12")
-        actions.pack(fill="x", padx=14, pady=(0, 14))
-        ttk.Button(actions, text="Use full game window", style="Secondary.TButton", command=self.use_full).pack(side="left")
-        ttk.Button(actions, text="Cancel", style="Secondary.TButton", command=self.cancel).pack(side="right")
+        self.canvas.bind("<Button-3>", lambda _event: self.cancel())
         self.window.bind("<Escape>", lambda _event: self.cancel())
+        self.window.bind("<Return>", lambda _event: self.use_full())
+        self.window.focus_force()
 
     def point(self, event) -> tuple[int, int]:
-        return max(0, min(self.photo.width(), event.x)), max(0, min(self.photo.height(), event.y))
+        return max(0, min(self.display_width, event.x)), max(0, min(self.display_height, event.y))
 
     def press(self, event):
         self.start = self.point(event)
@@ -75,7 +75,10 @@ class RegionSelector:
         if right - left < 40 or bottom - top < 40:
             messagebox.showwarning("Select scan area", "Draw a larger rectangle around the ranking list.", parent=self.window)
             return
-        region = tuple(round(value / self.scale) for value in (left, top, right, bottom))
+        region = (
+            round(left * self.scale_x), round(top * self.scale_y),
+            round(right * self.scale_x), round(bottom * self.scale_y),
+        )
         self.on_selected(region, self.image.size)
         self.window.destroy()
 
@@ -85,6 +88,8 @@ class RegionSelector:
 
     def cancel(self):
         self.window.destroy()
+        if self.owner.winfo_exists():
+            self.owner.after(50, self.owner.lift)
 
 
 class ScanDialog:
@@ -183,12 +188,12 @@ class ScanDialog:
         self.status.configure(text="Select the ranking list area")
         self.status_dot.configure(fg="#f6bd60")
         try:
-            image = capture_darkwar_window()
+            image, bounds = capture_darkwar_window_with_bounds()
         except Exception as error:
             self.status.configure(text=str(error))
             self.status_dot.configure(fg="#ff6b73")
             return
-        self.selector = RegionSelector(self.window, image, self.set_region)
+        self.selector = RegionSelector(self.window, image, bounds, self.set_region)
 
     def set_region(self, region: tuple[int, int, int, int], image_size: tuple[int, int]):
         self.region = region

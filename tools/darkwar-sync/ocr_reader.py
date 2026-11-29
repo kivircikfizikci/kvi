@@ -123,6 +123,11 @@ def capture_darkwar_window(region: tuple[int, int, int, int] | None = None) -> I
     return image.crop((left, top, right, bottom))
 
 
+def capture_darkwar_window_with_bounds() -> tuple[Image.Image, tuple[int, int, int, int]]:
+    hwnd = find_darkwar_window()
+    return ImageGrab.grab(window=hwnd, include_layered_windows=True), win32gui.GetWindowRect(hwnd)
+
+
 def normalize_name(value: str) -> str:
     value = unicodedata.normalize("NFKC", value).strip()
     value = re.sub(r"\s+", " ", value)
