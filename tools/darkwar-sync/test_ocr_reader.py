@@ -120,6 +120,13 @@ class OcrReaderTests(unittest.TestCase):
         self.assertEqual(result["players"][0]["totalKills"], 2_500_000)
         self.assertEqual(result["players"][0]["allianceRank"], "R4")
 
+    def test_alliance_power_badge_rank_overrides_member_section_rank(self):
+        result = build_game_data({
+            "alliance_members": [{"name": "Player", "power": 10_000_000, "allianceRank": "R5", "confidence": 0.95}],
+            "alliance_power": [{"name": "Player", "value": 10_000_000, "allianceRank": "R3", "confidence": 0.99}],
+        })
+        self.assertEqual(result["players"][0]["allianceRank"], "R3")
+
 
 if __name__ == "__main__":
     unittest.main()

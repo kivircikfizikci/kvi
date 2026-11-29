@@ -143,7 +143,6 @@ class ScanDialog:
         self.pause_event = threading.Event()
         self.pause_event.set()
         self.last_signature: bytes | None = None
-        self.member_rank_context = ""
         self.selector = None
         self.window = tk.Toplevel(owner.root)
         self.window.title(f"KVI OCR · {SCAN_TYPES[scan_type][0]}")
@@ -219,13 +218,6 @@ class ScanDialog:
                         continue
                 self.last_signature = signature
                 rows = parse_image(image, self.scan_type)
-                if self.scan_type == "alliance_members":
-                    for row in sorted(rows, key=lambda item: float(item.get("screenY") or 0)):
-                        rank = str(row.get("allianceRank") or "")
-                        if rank:
-                            self.member_rank_context = rank
-                        elif self.member_rank_context:
-                            row["allianceRank"] = self.member_rank_context
                 self.accumulator.add(rows)
                 self.frames += 1
                 current_rows = self.accumulator.rows()

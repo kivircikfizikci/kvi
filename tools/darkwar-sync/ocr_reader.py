@@ -285,8 +285,9 @@ def _name_near(tokens: list[OcrToken], value: OcrToken, width: int) -> OcrToken 
 def parse_ranking_tokens(tokens: list[OcrToken], size: tuple[int, int], scan_type: str) -> list[dict]:
     width, height = size
     rows = []
+    max_y_ratio = 0.98 if scan_type in {"alliance_power", "alliance_kills"} else 0.90
     for value_token in tokens:
-        if not (height * 0.10 <= value_token.y <= height * 0.90):
+        if not (height * 0.10 <= value_token.y <= height * max_y_ratio):
             continue
         if not _looks_like_value(value_token, width, scan_type):
             continue
@@ -299,13 +300,16 @@ def parse_ranking_tokens(tokens: list[OcrToken], size: tuple[int, int], scan_typ
         tag, name = split_tag_name(name_token.text)
         if not name or name.lower() in {"survivor", "alliance name"}:
             continue
-        rows.append({
+        row = {
             "name": name,
             "tag": tag,
             "value": value,
             "confidence": round(min(name_token.confidence, value_token.confidence), 4),
             "screenY": round(value_token.y, 1),
-        })
+        }
+        if scan_type in {"alliance_power", "alliance_kills"}:
+            row["nameLeft"] = round(name_token.left, 1)
+        rows.append(row)
     unique = {}
     for row in rows:
         key = (identity(row.get("tag", "")), identity(row["name"]))
@@ -475,6 +479,28 @@ def parse_alliance_info_tokens(tokens: list[OcrToken], size: tuple[int, int]) ->
     return []
 
 
+def apply_alliance_ranks(image: Image.Image, rows: list[dict]) -> list[dict]:
+    """Read the R1-R5 badge immediately to the left of each ranking name."""
+    for row in rows:
+        name_left = int(float(row.get("nameLeft") or 0))
+        center_y = int(float(row.get("screenY") or 0))
+        if name_left <= 20 or center_y <= 0:
+            continue
+        left, right = max(0, name_left - 63), max(1, name_left - 12)
+        top, bottom = max(0, center_y - 27), min(image.height, center_y + 27)
+        crop = image.crop((left, top, right, bottom)).resize((200, 200), Image.Resampling.LANCZOS)
+        result = ocr_engine()(crop, use_det=False, use_cls=False, use_rec=True)
+        texts = tuple(result.txts or ())
+        scores = tuple(result.scores or ())
+        if not texts:
+            continue
+        match = re.search(r"R\s*([1-5])", str(texts[0]), re.I)
+        if match:
+            row["allianceRank"] = f"R{match.group(1)}"
+            row["rankConfidence"] = round(float(scores[0]) if scores else 0.0, 4)
+    return rows
+
+
 def parse_image(image: Image.Image, scan_type: str) -> list[dict]:
     if scan_type not in SCAN_TYPES:
         raise ValueError(f"Unknown OCR scan type: {scan_type}")
@@ -484,7 +510,10 @@ def parse_image(image: Image.Image, scan_type: str) -> list[dict]:
     if scan_type == "alliance_members":
         tokens.extend(member_rank_tokens(image, tokens))
         return apply_member_sex(image, parse_member_tokens(tokens, image.size))
-    return parse_ranking_tokens(tokens, image.size, scan_type)
+    rows = parse_ranking_tokens(tokens, image.size, scan_type)
+    if scan_type in {"alliance_power", "alliance_kills"}:
+        rows = apply_alliance_ranks(image, rows)
+    return rows
 
 
 class OcrAccumulator:
@@ -573,7 +602,7 @@ def build_game_data(scans: dict[str, list[dict]]) -> dict:
             "power": int(row.get("value") or member.get("power") or 0),
             "totalKills": int(kills.get("value") or 0),
             "rank": int(row.get("rank") or index + 1),
-            "allianceRank": member.get("allianceRank") or "R1",
+            "allianceRank": row.get("allianceRank") or member.get("allianceRank") or "R1",
             "mainBuildingLevel": int(member.get("level") or 0),
             "sex": int(member.get("sex") or 0) or None,
             "country": "",
