@@ -12,6 +12,7 @@ interface BlackGoldRenderOptions {
   routes?: { from: {x:number;y:number}; to: {x:number;y:number}; color: string; highlighted: boolean }[];
   objectiveGroups?: Record<string, string>;
   objectiveScale?: number;
+  objectiveTitleScale?: number;
   objectiveGroupScale?: number;
   hideCoordinates?: boolean;
   hideStatus?: boolean;
@@ -30,7 +31,9 @@ interface MapLabel {
   subtitle?: string;
   color: string;
   selected?: boolean;
+  titleScale?: number;
   subtitleScale?: number;
+  belowOffset?: number;
 }
 
 function drawBlackGoldLabels(
@@ -39,11 +42,12 @@ function drawBlackGoldLabels(
 ) {
   ctx.save();
   const fitted = labels.flatMap(label => {
-    const { anchor, subtitle, selected, subtitleScale = 1 } = label;
+    const { anchor, subtitle, selected, titleScale = 1, subtitleScale = 1, belowOffset } = label;
     if (anchor.x < 0 || anchor.x > width || anchor.y < 0 || anchor.y > height) return [];
-    const limit = Math.max(30, Math.min(width - 24, selected ? 200 : Math.max(102, 102 * subtitleScale)));
+    const limit = Math.max(30, Math.min(width - 24, selected ? 200 : Math.max(102, 102 * Math.max(titleScale, subtitleScale))));
     let title = label.title;
-    ctx.font = '700 11px Inter, system-ui, sans-serif';
+    const titleSize = 11 * titleScale;
+    ctx.font = `700 ${titleSize}px Inter, system-ui, sans-serif`;
     if (ctx.measureText(title).width > limit) {
       const chars = Array.from(title);
       do { chars.pop(); title = chars.join('') + '…'; }
@@ -53,8 +57,12 @@ function drawBlackGoldLabels(
     const subtitleSize = 10 * subtitleScale;
     ctx.font = `${subtitleSize}px Inter, system-ui, sans-serif`;
     const boxWidth = Math.max(titleWidth, subtitle ? ctx.measureText(subtitle).width : 0) + 14;
-    const boxHeight = subtitle ? 24 + subtitleSize : 20;
-    const rect = placeBlackGoldLabel(anchor, boxWidth, boxHeight, { width, height }, blocked, selected || subtitleScale > 1);
+    const boxHeight = subtitle ? 12 + titleSize + subtitleSize : 8 + titleSize;
+    const forcedLeft = Math.max(5, Math.min(width - boxWidth - 5, anchor.x - boxWidth / 2));
+    const forcedTop = belowOffset === undefined ? undefined : Math.max(5, Math.min(height - boxHeight - 5, anchor.y + belowOffset));
+    const rect = forcedTop === undefined
+      ? placeBlackGoldLabel(anchor, boxWidth, boxHeight, { width, height }, blocked, selected || Math.max(titleScale, subtitleScale) > 1)
+      : { minX: forcedLeft, minY: forcedTop, maxX: forcedLeft + boxWidth, maxY: forcedTop + boxHeight };
     if (!rect) return [];
     blocked.push(rect);
     return [{ ...label, title, rect }];
@@ -77,7 +85,7 @@ function drawBlackGoldLabels(
   ctx.globalAlpha = 1;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  for (const { title, subtitle, color, selected, rect, subtitleScale = 1 } of fitted) {
+  for (const { title, subtitle, color, selected, rect, titleScale = 1, subtitleScale = 1 } of fitted) {
     const center = (rect.minX + rect.maxX) / 2;
     ctx.fillStyle = 'rgba(8,12,18,.94)';
     ctx.strokeStyle = selected ? '#fff4d9' : color;
@@ -86,14 +94,15 @@ function drawBlackGoldLabels(
     ctx.roundRect(rect.minX, rect.minY, rect.maxX - rect.minX, rect.maxY - rect.minY, 5);
     ctx.fill();
     ctx.stroke();
-    ctx.font = '700 11px Inter, system-ui, sans-serif';
+    const titleSize = 11 * titleScale;
+    ctx.font = `700 ${titleSize}px Inter, system-ui, sans-serif`;
     ctx.fillStyle = '#f3f6fb';
-    ctx.fillText(title, center, rect.minY + 10);
+    ctx.fillText(title, center, rect.minY + 4 + titleSize / 2);
     if (subtitle) {
       const subtitleSize = 10 * subtitleScale;
       ctx.font = `800 ${subtitleSize}px Inter, system-ui, sans-serif`;
       ctx.fillStyle = '#a8b5c6';
-      ctx.fillText(subtitle, center, rect.minY + 20 + subtitleSize / 2);
+      ctx.fillText(subtitle, center, rect.minY + 8 + titleSize + subtitleSize / 2);
     }
   }
   ctx.restore();
@@ -110,7 +119,14 @@ function objectiveIcon(ctx:CanvasRenderingContext2D,objective:BlackGoldObjective
   if(objective.type==='golden-ball'){ctx.beginPath();ctx.arc(0,0,r,0,Math.PI*2);ctx.fill();ctx.stroke();ctx.strokeStyle='#8c6318';ctx.beginPath();ctx.arc(0,0,r*.55,0,Math.PI*2);ctx.stroke();ctx.beginPath();ctx.moveTo(-r,0);ctx.lineTo(r,0);ctx.moveTo(0,-r);ctx.lineTo(0,r);ctx.stroke()}
   else if(objective.type==='field-hospital'){ctx.beginPath();ctx.roundRect(-r,-r*.78,r*2,r*1.56,4);ctx.fill();ctx.stroke();ctx.fillStyle='#edf8ed';ctx.fillRect(-r*.2,-r*.62,r*.4,r*1.24);ctx.fillRect(-r*.62,-r*.2,r*1.24,r*.4)}
   else if(objective.type==='military-center'){ctx.beginPath();ctx.moveTo(-r,r*.8);ctx.lineTo(-r,-r*.55);ctx.lineTo(-r*.5,-r);ctx.lineTo(0,-r*.55);ctx.lineTo(r*.5,-r);ctx.lineTo(r,-r*.55);ctx.lineTo(r,r*.8);ctx.closePath();ctx.fill();ctx.stroke();ctx.fillStyle='#2a211e';ctx.fillRect(-r*.18,r*.05,r*.36,r*.75)}
-  else if(objective.type==='oil-refinery'){ctx.beginPath();ctx.roundRect(-r,-r*.55,r*2,r*1.25,4);ctx.fill();ctx.stroke();ctx.fillRect(-r*.7,-r,r*.35,r*.5);ctx.beginPath();ctx.arc(r*.45,-r*.48,r*.42,0,Math.PI*2);ctx.fill();ctx.stroke()}
+  else if(objective.type==='oil-refinery'){
+    ctx.beginPath();ctx.moveTo(-r,r*.78);ctx.lineTo(-r,-r*.08);ctx.lineTo(-r*.58,-r*.38);ctx.lineTo(-r*.58,-r*.08);ctx.lineTo(-r*.12,-r*.38);ctx.lineTo(-r*.12,-r*.08);ctx.lineTo(r*.34,-r*.38);ctx.lineTo(r*.34,-r*.08);ctx.lineTo(r,r*.18);ctx.lineTo(r,r*.78);ctx.closePath();ctx.fill();ctx.stroke()
+    ctx.fillRect(-r*.82,-r*.88,r*.2,r*.8);ctx.strokeRect(-r*.82,-r*.88,r*.2,r*.8)
+    ctx.fillRect(-r*.36,-r*1.12,r*.2,r*1.04);ctx.strokeRect(-r*.36,-r*1.12,r*.2,r*1.04)
+    ctx.fillRect(r*.1,-r*.76,r*.2,r*.68);ctx.strokeRect(r*.1,-r*.76,r*.2,r*.68)
+    ctx.fillStyle='#2d2118';for(const wx of[-.72,-.28,.18,.64])ctx.fillRect(r*wx,r*.32,r*.2,r*.24)
+    ctx.fillStyle=color;ctx.globalAlpha=.7;for(const [sx,sy,sr] of [[-.25,-1.3,.16],[-.08,-1.5,.2],[.14,-1.68,.24]] as const){ctx.beginPath();ctx.arc(r*sx,r*sy,r*sr,0,Math.PI*2);ctx.fill()}ctx.globalAlpha=1
+  }
   else{ctx.beginPath();ctx.moveTo(-r,r);ctx.lineTo(-r,-r*.35);ctx.lineTo(0,-r);ctx.lineTo(r,-r*.35);ctx.lineTo(r,r);ctx.closePath();ctx.fill();ctx.stroke();ctx.fillStyle='#18202a';ctx.fillRect(-r*.18,r*.2,r*.36,r*.8)}
   ctx.restore()
 }
@@ -144,7 +160,9 @@ export function renderBlackGoldMap(ctx:CanvasRenderingContext2D,w:number,h:numbe
       title:objective.name,
       color,
       subtitle:options.objectiveGroups?.[objective.id] ?? (showCoordinates?`X:${objective.x}  Y:${objective.y}`:undefined),
+      titleScale:options.objectiveTitleScale,
       subtitleScale:options.objectiveGroups?.[objective.id] ? options.objectiveGroupScale : undefined,
+      belowOffset:options.objectiveGroups?.[objective.id] ? 18*objectiveScale : undefined,
     })
   }
   const placed=participants.filter(participant=>participant.x!==undefined&&participant.y!==undefined)

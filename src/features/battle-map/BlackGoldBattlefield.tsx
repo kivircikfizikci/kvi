@@ -401,12 +401,15 @@ export function BlackGoldBattlefield({ canEdit = true }: { canEdit?: boolean }) 
     map.height = 1200
     const mapContext = map.getContext('2d')
     if (mapContext) {
-      renderBlackGoldMap(mapContext, map.width, map.height, blackGoldExportCamera(map.width, map.height), [], {
+      const briefingCamera = blackGoldExportCamera(map.width, map.height)
+      briefingCamera.zoom *= .88
+      renderBlackGoldMap(mapContext, map.width, map.height, briefingCamera, [], {
         exportMode: true,
         teamColor,
         teamName: team.name,
         objectiveGroups: Object.fromEntries(tacticalGroups.map(group => [group.id, group.label])),
-        objectiveScale: 4,
+        objectiveScale: 4 / .88,
+        objectiveTitleScale: 4,
         objectiveGroupScale: 4,
         hideCoordinates: true,
         hideStatus: true,
