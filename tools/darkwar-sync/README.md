@@ -1,35 +1,37 @@
-# KVI Dark War Sync
+# KVI Dark War OCR Sync
 
-This optional Windows helper passively reads visible Dark War game responses for KVI Planner. It does not write to or modify the game.
+The Windows helper reads only the ranking rows currently visible in the Dark War window. It does not click, scroll, type into, inject code into or modify the game.
 
-## Data collected
+## OCR workflow
 
-- Alliance members: permanent UID, current game name, R1-R5 rank, total power, Main Building Level, gender and country.
-- State player ranking: first 150 players, alliance, building level, total power and any available gender/kill data.
-- State alliance power ranking: alliance name/tag, leader, member count, total power and rank.
+1. Open Dark War and the list you want to collect.
+2. Run **KVI-DarkWar-Sync.exe** and click **Scan** beside the matching category.
+3. In the screenshot selector, drag a rectangle around the ranking rows. Include the name and CP/Kills/Level columns, but exclude unrelated game UI where possible.
+4. Scroll the game list yourself. Pause briefly after each move so the current rows can be read.
+5. Click **Stop & review**. Correct or remove any uncertain rows, then click **Approve & keep**.
+6. Repeat for the other categories and click **Save Game Data JSON**.
+7. Upload the resulting `KVI-Game-Data-*.json` from the Alliance page.
 
-Country is stored for future use but is not currently displayed. Gender is game-managed and cannot be edited in the planner. Manual F1-F4 formation data and Franky participation are preserved during sync.
+Approved rows stay in the current desktop session until the JSON is saved or **Reset session** is selected. Screenshots are processed in memory and are not saved.
 
-## How to sync
+## Supported screens
 
-1. Run **KVI-DarkWar-Sync.exe**. Windows requests administrator access for passive packet capture.
-2. Click **Start capture** in the helper window or in the planner Alliance tab and wait for **Listening for game data**.
-3. In Dark War, open the Alliance member list, State player kill ranking, State player power ranking and State alliance power ranking. Wait a few seconds on each screen.
-4. Return to the planner and click **Finish & import**.
-5. Review UID matches, then apply the update.
+- Alliance Members: player name, displayed HQ level, approximate power and R1-R5 section.
+- Alliance Ranking / CP: exact alliance member power.
+- Alliance Ranking / Kills: exact alliance member kills.
+- Personal CP: State player power ranking.
+- Personal Kills: State player kill ranking.
+- Watchtower Level: State player level ranking.
+- Alliance CP: State alliance power ranking.
+- Alliance Kills: State alliance kill ranking.
 
-Every capture writes `KVI-Game-Data-*.json` to `Desktop\KVI Dark War Sync`, even when one of the requested game screens was not captured. If the browser reports `Failed to fetch`, use **Load saved game data** and choose that JSON file. Partial files containing State data can also be imported without changing the Alliance roster.
+The review table is intentional: decorated names and unusual alphabets can occasionally need correction. Ranking order is rebuilt from the captured CP or kill values. Repeated and overlapping frames update the existing player/alliance instead of appending duplicate rows. Alliance categories stop at 100 rows; State categories stop at 150 rows.
 
-The helper also saves `KVI-Capture-*.pcapng` and `.etl` diagnostic captures. These files make it possible to inspect game-data format changes when a scan produces zero recognized rows; they are not uploaded automatically.
+## Files
 
-The JSON is the recommended source because it also includes the State snapshot used for update-to-update percentage changes.
+The approved result is written to `Desktop\KVI Dark War Sync`:
 
-When a player profile response is captured, the JSON also includes
-`playerProfileUpdates` entries with the player UID and the game's raw
-`lastUpdateTime` Unix timestamp (seconds). Its meaning as a last-active time
-has not been verified.
+- `KVI-Game-Data-*.json` for website upload.
+- `KVI-Alliance-Members-*.csv` as a human-readable roster copy.
 
-`playerPositions` contains UID, X and Y from the Alliance member list and any
-decoded player-base details. Open a player's base or full profile to collect
-those individual responses. Game Map uses the Alliance roster to select which
-captured positions to display.
+The packaged EXE includes its OCR model. No Tesseract or Wireshark installation is required.

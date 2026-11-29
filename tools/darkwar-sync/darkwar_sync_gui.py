@@ -5,311 +5,429 @@ import json
 import os
 from pathlib import Path
 import queue
-import subprocess
-import sys
 import threading
 import tkinter as tk
-from tkinter import ttk
-import urllib.request
-import urllib.error
+from tkinter import messagebox, simpledialog, ttk
+import webbrowser
+
+from PIL import Image, ImageTk
 
 import darkwar_sync
+from ocr_reader import OcrAccumulator, SCAN_TYPES, build_game_data, capture_darkwar_window, parse_image
 
 
 DEFAULT_SITE = "https://kivircikfizikci.github.io/kvi/"
 
 
-def worker_mode():
-    parser = argparse.ArgumentParser(add_help=False)
-    parser.add_argument("--worker", action="store_true")
-    parser.add_argument("--site-url", default=DEFAULT_SITE)
-    args, remaining = parser.parse_known_args()
-    if not args.worker:
-        return False
-    sys.argv = [sys.argv[0], "--site-url", args.site_url, *remaining]
-    try:
-        darkwar_sync.main()
-    except darkwar_sync.SyncError as error:
-        print(f"[ERROR] {error}", flush=True)
-        raise SystemExit(1)
-    return True
+class RegionSelector:
+    def __init__(self, owner: tk.Misc, image: Image.Image, on_selected):
+        self.image, self.on_selected = image, on_selected
+        self.start: tuple[int, int] | None = None
+        self.rectangle = None
+        self.window = tk.Toplevel(owner)
+        self.window.title("Select OCR scan area")
+        self.window.configure(bg="#090c12")
+        self.window.transient(owner)
+        self.window.grab_set()
+        self.window.protocol("WM_DELETE_WINDOW", self.cancel)
+        max_width = max(400, self.window.winfo_screenwidth() - 100)
+        max_height = max(400, self.window.winfo_screenheight() - 180)
+        self.scale = min(1.0, max_width / image.width, max_height / image.height)
+        display_size = (max(1, round(image.width * self.scale)), max(1, round(image.height * self.scale)))
+        display = image if self.scale == 1 else image.resize(display_size, Image.Resampling.LANCZOS)
+        self.photo = ImageTk.PhotoImage(display)
+        tk.Label(
+            self.window,
+            text="Drag a rectangle around the ranking rows only. Include player/alliance names and the value column.",
+            bg="#10151e", fg="#f3f6fb", font=("Segoe UI", 10, "bold"), padx=16, pady=12,
+        ).pack(fill="x")
+        self.canvas = tk.Canvas(self.window, width=display_size[0], height=display_size[1], cursor="crosshair", highlightthickness=0)
+        self.canvas.pack(padx=14, pady=14)
+        self.canvas.create_image(0, 0, image=self.photo, anchor="nw")
+        self.canvas.bind("<ButtonPress-1>", self.press)
+        self.canvas.bind("<B1-Motion>", self.drag)
+        self.canvas.bind("<ButtonRelease-1>", self.release)
+        actions = tk.Frame(self.window, bg="#090c12")
+        actions.pack(fill="x", padx=14, pady=(0, 14))
+        ttk.Button(actions, text="Use full game window", style="Secondary.TButton", command=self.use_full).pack(side="left")
+        ttk.Button(actions, text="Cancel", style="Secondary.TButton", command=self.cancel).pack(side="right")
+        self.window.bind("<Escape>", lambda _event: self.cancel())
+
+    def point(self, event) -> tuple[int, int]:
+        return max(0, min(self.photo.width(), event.x)), max(0, min(self.photo.height(), event.y))
+
+    def press(self, event):
+        self.start = self.point(event)
+        if self.rectangle is not None:
+            self.canvas.delete(self.rectangle)
+        self.rectangle = self.canvas.create_rectangle(*self.start, *self.start, outline="#ff9a5a", width=3, fill="#f27932", stipple="gray25")
+
+    def drag(self, event):
+        if self.start is not None and self.rectangle is not None:
+            self.canvas.coords(self.rectangle, *self.start, *self.point(event))
+
+    def release(self, event):
+        if self.start is None:
+            return
+        end = self.point(event)
+        left, right = sorted((self.start[0], end[0]))
+        top, bottom = sorted((self.start[1], end[1]))
+        if right - left < 40 or bottom - top < 40:
+            messagebox.showwarning("Select scan area", "Draw a larger rectangle around the ranking list.", parent=self.window)
+            return
+        region = tuple(round(value / self.scale) for value in (left, top, right, bottom))
+        self.on_selected(region, self.image.size)
+        self.window.destroy()
+
+    def use_full(self):
+        self.on_selected((0, 0, self.image.width, self.image.height), self.image.size)
+        self.window.destroy()
+
+    def cancel(self):
+        self.window.destroy()
+
+
+class ScanDialog:
+    def __init__(self, owner: "SyncWindow", scan_type: str, seed: list[dict]):
+        self.owner, self.scan_type = owner, scan_type
+        self.accumulator = OcrAccumulator(scan_type, seed)
+        self.events: queue.Queue[tuple[str, object]] = queue.Queue()
+        self.stop_event, self.scanning, self.frames = threading.Event(), True, 0
+        self.region: tuple[int, int, int, int] | None = None
+        self.pause_event = threading.Event()
+        self.pause_event.set()
+        self.selector = None
+        self.window = tk.Toplevel(owner.root)
+        self.window.title(f"KVI OCR · {SCAN_TYPES[scan_type][0]}")
+        self.window.geometry("880x650")
+        self.window.minsize(760, 560)
+        self.window.configure(bg="#090c12")
+        self.window.protocol("WM_DELETE_WINDOW", self.discard)
+        self.window.transient(owner.root)
+        self.build_ui()
+        self.window.after(120, self.poll)
+        threading.Thread(target=self.scan_loop, daemon=True).start()
+        self.window.after(300, self.select_region)
+
+    def build_ui(self):
+        header = tk.Frame(self.window, bg="#10151e")
+        header.pack(fill="x")
+        tk.Label(header, text="LIVE OCR SCAN", bg="#10151e", fg="#ff9a5a", font=("Segoe UI", 9, "bold")).pack(anchor="w", padx=20, pady=(14, 2))
+        tk.Label(header, text=SCAN_TYPES[self.scan_type][0], bg="#10151e", fg="#f3f6fb", font=("Segoe UI", 18, "bold")).pack(anchor="w", padx=20)
+        tk.Label(header, text=f"Open {SCAN_TYPES[self.scan_type][1]} in Dark War. Select its list area, then scroll slowly. Maximum {self.accumulator.limit} rows.", bg="#10151e", fg="#9eabc0", font=("Segoe UI", 10)).pack(anchor="w", padx=20, pady=(3, 15))
+        status_row = tk.Frame(self.window, bg="#090c12")
+        status_row.pack(fill="x", padx=20, pady=(14, 8))
+        self.status_dot = tk.Label(status_row, text="●", bg="#090c12", fg="#62a5ff", font=("Segoe UI", 13))
+        self.status_dot.pack(side="left")
+        self.status = tk.Label(status_row, text="Starting OCR engine…", bg="#090c12", fg="#e8edf5", font=("Segoe UI", 10, "bold"))
+        self.status.pack(side="left", padx=8)
+        self.counter = tk.Label(status_row, text="0 rows", bg="#090c12", fg="#8b96a8", font=("Segoe UI", 10))
+        self.counter.pack(side="right")
+        region_row = tk.Frame(self.window, bg="#090c12")
+        region_row.pack(fill="x", padx=20, pady=(0, 10))
+        self.region_status = tk.Label(region_row, text="No scan area selected", bg="#090c12", fg="#f6bd60", font=("Segoe UI", 9))
+        self.region_status.pack(side="left")
+        ttk.Button(region_row, text="Select scan area", style="Secondary.TButton", command=self.select_region).pack(side="right")
+        columns = ("rank", "name", "tag", "value", "level", "role", "confidence")
+        frame = tk.Frame(self.window, bg="#10151e", highlightbackground="#2a3545", highlightthickness=1)
+        frame.pack(fill="both", expand=True, padx=20, pady=(0, 14))
+        self.table = ttk.Treeview(frame, columns=columns, show="headings", selectmode="browse")
+        value_heading = "Watchtower" if self.scan_type == "state_player_level" else "CP / Kills"
+        headings = {"rank": "Rank", "name": "Name", "tag": "Tag", "value": value_heading, "level": "HQ", "role": "Role", "confidence": "Confidence"}
+        widths = {"rank": 55, "name": 235, "tag": 80, "value": 130, "level": 55, "role": 60, "confidence": 85}
+        for column in columns:
+            self.table.heading(column, text=headings[column])
+            self.table.column(column, width=widths[column], anchor="w" if column == "name" else "center")
+        scrollbar = ttk.Scrollbar(frame, orient="vertical", command=self.table.yview)
+        self.table.configure(yscrollcommand=scrollbar.set)
+        self.table.pack(side="left", fill="both", expand=True)
+        scrollbar.pack(side="right", fill="y")
+        actions = tk.Frame(self.window, bg="#090c12")
+        actions.pack(fill="x", padx=20, pady=(0, 18))
+        self.stop_button = ttk.Button(actions, text="Stop & review", style="Primary.TButton", command=self.stop_scan)
+        self.stop_button.pack(side="left")
+        self.edit_button = ttk.Button(actions, text="Edit selected", style="Secondary.TButton", command=self.edit_selected, state="disabled")
+        self.edit_button.pack(side="left", padx=(10, 0))
+        self.delete_button = ttk.Button(actions, text="Remove selected", style="Secondary.TButton", command=self.delete_selected, state="disabled")
+        self.delete_button.pack(side="left", padx=(10, 0))
+        self.approve_button = ttk.Button(actions, text="Approve & keep", style="Primary.TButton", command=self.approve, state="disabled")
+        self.approve_button.pack(side="right")
+        ttk.Button(actions, text="Discard", style="Secondary.TButton", command=self.discard).pack(side="right", padx=(0, 10))
+
+    def scan_loop(self):
+        while not self.stop_event.is_set():
+            if self.pause_event.is_set() or self.region is None:
+                if self.stop_event.wait(0.15):
+                    break
+                continue
+            try:
+                rows = parse_image(capture_darkwar_window(self.region), self.scan_type)
+                self.accumulator.add(rows)
+                self.frames += 1
+                current_rows = self.accumulator.rows()
+                self.events.put(("rows", current_rows))
+                if len(current_rows) >= self.accumulator.limit:
+                    self.stop_event.set()
+                    break
+            except Exception as error:
+                self.events.put(("error", str(error)))
+            if self.stop_event.wait(0.65):
+                break
+        self.events.put(("stopped", self.accumulator.rows()))
+
+    def select_region(self):
+        if self.stop_event.is_set():
+            return
+        if self.region is None:
+            self.pause_event.set()
+        self.status.configure(text="Select the ranking list area")
+        self.status_dot.configure(fg="#f6bd60")
+        try:
+            image = capture_darkwar_window()
+        except Exception as error:
+            self.status.configure(text=str(error))
+            self.status_dot.configure(fg="#ff6b73")
+            return
+        self.selector = RegionSelector(self.window, image, self.set_region)
+
+    def set_region(self, region: tuple[int, int, int, int], image_size: tuple[int, int]):
+        self.region = region
+        left, top, right, bottom = region
+        self.region_status.configure(
+            text=f"Scan area: {right - left} × {bottom - top} at {left},{top} · game {image_size[0]} × {image_size[1]}",
+            fg="#61d095",
+        )
+        self.status.configure(text="Scanning selected area…")
+        self.status_dot.configure(fg="#62a5ff")
+        self.pause_event.clear()
+
+    def poll(self):
+        try:
+            while True:
+                kind, value = self.events.get_nowait()
+                if kind == "rows":
+                    rows = value if isinstance(value, list) else []
+                    self.refresh_table(rows)
+                    self.status.configure(text=f"Scanning Dark War · {self.frames} frames processed")
+                    self.status_dot.configure(fg="#62a5ff")
+                elif kind == "error":
+                    self.status.configure(text=str(value))
+                    self.status_dot.configure(fg="#ff6b73")
+                elif kind == "stopped":
+                    rows = value if isinstance(value, list) else []
+                    self.refresh_table(rows)
+                    self.status.configure(text="Review the rows, then approve or discard this scan")
+                    self.status_dot.configure(fg="#f6bd60")
+                    self.approve_button.configure(state="normal" if rows else "disabled")
+                    self.edit_button.configure(state="normal" if rows else "disabled")
+                    self.delete_button.configure(state="normal" if rows else "disabled")
+                    self.stop_button.configure(state="disabled")
+        except queue.Empty:
+            pass
+        if self.window.winfo_exists():
+            self.window.after(120, self.poll)
+
+    def refresh_table(self, rows: list[dict]):
+        children = self.table.get_children()
+        if children:
+            self.table.delete(*children)
+        for row in rows:
+            value = row.get("value", row.get("power", ""))
+            self.table.insert("", "end", values=(row.get("rank", ""), row.get("name", ""), row.get("tag", ""), f"{int(value):,}" if value != "" else "", row.get("level", ""), row.get("allianceRank", ""), f"{float(row.get('confidence') or 0) * 100:.1f}%"))
+        self.counter.configure(text=f"{len(rows)} / {self.accumulator.limit} rows")
+
+    def stop_scan(self):
+        if self.scanning:
+            self.scanning = False
+            self.stop_event.set()
+            self.stop_button.configure(state="disabled")
+            self.status.configure(text="Finishing the current frame…")
+
+    def selected_index(self) -> int | None:
+        selected = self.table.selection()
+        return self.table.index(selected[0]) if selected else None
+
+    def replace_rows(self, rows: list[dict]):
+        self.accumulator = OcrAccumulator(self.scan_type, rows)
+        self.refresh_table(self.accumulator.rows())
+
+    def edit_selected(self):
+        index, rows = self.selected_index(), self.accumulator.rows()
+        if index is None or index >= len(rows):
+            messagebox.showinfo("Review OCR", "Select a row first.", parent=self.window)
+            return
+        row = dict(rows[index])
+        name = simpledialog.askstring("Edit OCR row", "Name", initialvalue=row.get("name", ""), parent=self.window)
+        if not name:
+            return
+        row["name"] = name.strip()
+        field = "power" if self.scan_type == "alliance_members" else "value"
+        value_label = "Watchtower level" if self.scan_type == "state_player_level" else "CP / kills"
+        value = simpledialog.askinteger("Edit OCR row", value_label, initialvalue=int(row.get(field) or 0), minvalue=0, parent=self.window)
+        if value is None:
+            return
+        row[field] = value
+        rows[index] = row
+        self.replace_rows(rows)
+
+    def delete_selected(self):
+        index, rows = self.selected_index(), self.accumulator.rows()
+        if index is None or index >= len(rows):
+            messagebox.showinfo("Review OCR", "Select a row first.", parent=self.window)
+            return
+        rows.pop(index)
+        self.replace_rows(rows)
+
+    def approve(self):
+        rows = self.accumulator.rows()
+        if rows:
+            self.stop_event.set()
+            self.owner.approve_scan(self.scan_type, rows)
+            self.window.destroy()
+
+    def discard(self):
+        self.stop_event.set()
+        self.window.destroy()
 
 
 class SyncWindow:
     def __init__(self, site_url: str):
-        self.site_url = site_url
-        self.messages: queue.Queue[str] = queue.Queue()
-        self.process: subprocess.Popen[str] | None = None
-        self.closing = False
+        self.site_url, self.scans = site_url, {}
         self.root = tk.Tk()
-        self.root.title("KVI Dark War Sync")
-        self.root.geometry("760x720")
-        self.root.minsize(680, 650)
+        self.root.title("KVI Dark War OCR Sync")
+        self.root.geometry("1040x780")
+        self.root.minsize(900, 680)
         self.root.configure(bg="#090c12")
-        self.root.protocol("WM_DELETE_WINDOW", self.stop)
+        self.configure_styles()
         self.build_ui()
-        self.start_worker()
-        self.root.after(100, self.poll_messages)
 
-    def build_ui(self):
+    def configure_styles(self):
         style = ttk.Style(self.root)
         style.theme_use("clam")
-        style.configure("Primary.TButton", background="#f27932", foreground="#17100b", borderwidth=0, padding=(18, 11), font=("Segoe UI", 10, "bold"))
+        style.configure("Primary.TButton", background="#f27932", foreground="#17100b", borderwidth=0, padding=(16, 10), font=("Segoe UI", 10, "bold"))
         style.map("Primary.TButton", background=[("active", "#ff9555")])
-        style.configure("Secondary.TButton", background="#18202c", foreground="#e8edf5", borderwidth=1, padding=(16, 10), font=("Segoe UI", 10))
+        style.configure("Secondary.TButton", background="#18202c", foreground="#e8edf5", borderwidth=1, padding=(14, 9), font=("Segoe UI", 10))
         style.map("Secondary.TButton", background=[("active", "#253143")])
+        style.configure("Treeview", background="#10151e", fieldbackground="#10151e", foreground="#dbe3ef", rowheight=27, borderwidth=0)
+        style.configure("Treeview.Heading", background="#18202c", foreground="#ffb27d", font=("Segoe UI", 9, "bold"))
 
+    def build_ui(self):
         header = tk.Frame(self.root, bg="#10151e", height=82)
         header.pack(fill="x")
         header.pack_propagate(False)
         tk.Label(header, text="KVI", bg="#2a170f", fg="#ff9a5a", font=("Segoe UI", 14, "bold"), width=5, height=2).pack(side="left", padx=(22, 14), pady=16)
         titles = tk.Frame(header, bg="#10151e")
         titles.pack(side="left", pady=16)
-        tk.Label(titles, text="DARK WAR SYNC", bg="#10151e", fg="#ff9a5a", font=("Segoe UI", 9, "bold")).pack(anchor="w")
-        tk.Label(titles, text="Alliance & State Data Companion", bg="#10151e", fg="#e8edf5", font=("Segoe UI", 16, "bold")).pack(anchor="w")
-
+        tk.Label(titles, text="DARK WAR OCR SYNC", bg="#10151e", fg="#ff9a5a", font=("Segoe UI", 9, "bold")).pack(anchor="w")
+        tk.Label(titles, text="Visible ranking reader", bg="#10151e", fg="#e8edf5", font=("Segoe UI", 16, "bold")).pack(anchor="w")
+        tk.Label(header, text="Read-only · no game input", bg="#10151e", fg="#61d095", font=("Segoe UI", 9, "bold")).pack(side="right", padx=22)
         body = tk.Frame(self.root, bg="#090c12")
         body.pack(fill="both", expand=True, padx=24, pady=20)
-        status_card = tk.Frame(body, bg="#10151e", highlightbackground="#2a3545", highlightthickness=1)
-        status_card.pack(fill="x")
-        self.dot = tk.Label(status_card, text="●", bg="#10151e", fg="#f6bd60", font=("Segoe UI", 18))
-        self.dot.pack(side="left", padx=(18, 12), pady=16)
-        status_text = tk.Frame(status_card, bg="#10151e")
-        status_text.pack(side="left", fill="x", expand=True, pady=14)
-        self.status = tk.Label(status_text, text="Starting helper...", bg="#10151e", fg="#e8edf5", font=("Segoe UI", 12, "bold"))
-        self.status.pack(anchor="w")
-        self.detail = tk.Label(status_text, text="Checking Dark War and local connection", bg="#10151e", fg="#8b96a8", font=("Segoe UI", 9))
-        self.detail.configure(wraplength=540, justify="left")
-        self.detail.pack(anchor="w", pady=(3, 0))
+        intro = tk.Frame(body, bg="#10151e", highlightbackground="#2a3545", highlightthickness=1)
+        intro.pack(fill="x")
+        tk.Label(intro, text="Build one reviewed Game Data JSON", bg="#10151e", fg="#f3f6fb", font=("Segoe UI", 13, "bold")).pack(anchor="w", padx=18, pady=(14, 2))
+        tk.Label(intro, text="Start a category, scroll its Dark War list slowly, stop, review the OCR rows and approve. Approved categories stay in this session until you save JSON.", bg="#10151e", fg="#9eabc0", font=("Segoe UI", 9), wraplength=900, justify="left").pack(anchor="w", padx=18, pady=(0, 14))
+        content = tk.Frame(body, bg="#090c12")
+        content.pack(fill="both", expand=True, pady=(16, 12))
+        left = tk.Frame(content, bg="#090c12")
+        left.pack(side="left", fill="both", expand=True)
+        canvas = tk.Canvas(left, bg="#090c12", highlightthickness=0)
+        scrollbar = ttk.Scrollbar(left, orient="vertical", command=canvas.yview)
+        canvas.configure(yscrollcommand=scrollbar.set)
+        canvas.pack(side="left", fill="both", expand=True)
+        scrollbar.pack(side="right", fill="y")
+        grid = tk.Frame(canvas, bg="#090c12")
+        grid_window = canvas.create_window((0, 0), window=grid, anchor="nw")
+        grid.bind("<Configure>", lambda _event: canvas.configure(scrollregion=canvas.bbox("all")))
+        canvas.bind("<Configure>", lambda event: canvas.itemconfigure(grid_window, width=event.width))
+        canvas.bind("<MouseWheel>", lambda event: canvas.yview_scroll(int(-event.delta / 120), "units"))
+        self.status_labels = {}
+        groups = [("ALLIANCE", ["alliance_members", "alliance_power", "alliance_kills"]), ("STATE PLAYERS", ["state_player_power", "state_player_kills", "state_player_level"]), ("STATE ALLIANCE RANKINGS", ["state_alliance_power", "state_alliance_kills"])]
+        row_index = 0
+        for group, keys in groups:
+            tk.Label(grid, text=group, bg="#090c12", fg="#ff9a5a", font=("Segoe UI", 9, "bold")).grid(row=row_index, column=0, sticky="w", pady=(4 if row_index else 0, 7))
+            row_index += 1
+            for key in keys:
+                card = tk.Frame(grid, bg="#10151e", highlightbackground="#2a3545", highlightthickness=1)
+                card.grid(row=row_index, column=0, sticky="ew", pady=4)
+                card.columnconfigure(0, weight=1)
+                text = tk.Frame(card, bg="#10151e")
+                text.grid(row=0, column=0, sticky="ew", padx=14, pady=10)
+                tk.Label(text, text=SCAN_TYPES[key][0], bg="#10151e", fg="#e8edf5", font=("Segoe UI", 10, "bold")).pack(anchor="w")
+                status = tk.Label(text, text=f"Not scanned · open {SCAN_TYPES[key][1]} · max {OcrAccumulator(key).limit}", bg="#10151e", fg="#7f8a9d", font=("Segoe UI", 9))
+                status.pack(anchor="w")
+                self.status_labels[key] = status
+                ttk.Button(card, text="Scan", style="Secondary.TButton", command=lambda selected=key: self.open_scan(selected)).grid(row=0, column=1, padx=12, pady=9)
+                row_index += 1
+        grid.columnconfigure(0, weight=1)
+        summary = tk.Frame(content, bg="#10151e", width=300, highlightbackground="#2a3545", highlightthickness=1)
+        summary.pack(side="right", fill="y", padx=(18, 0))
+        summary.pack_propagate(False)
+        tk.Label(summary, text="SESSION", bg="#10151e", fg="#ff9a5a", font=("Segoe UI", 9, "bold")).pack(anchor="w", padx=17, pady=(16, 8))
+        self.summary = tk.Label(summary, text="No approved rows yet", bg="#10151e", fg="#c8d1de", font=("Segoe UI", 10), justify="left", anchor="nw", wraplength=260)
+        self.summary.pack(fill="both", expand=True, padx=17)
+        self.save_button = ttk.Button(summary, text="Save Game Data JSON", style="Primary.TButton", command=self.save_json, state="disabled")
+        self.save_button.pack(fill="x", padx=16, pady=(8, 10))
+        ttk.Button(summary, text="Reset session", style="Secondary.TButton", command=self.reset_session).pack(fill="x", padx=16, pady=(0, 16))
+        footer = tk.Frame(body, bg="#090c12")
+        footer.pack(fill="x")
+        self.last_saved = tk.Label(footer, text="", bg="#090c12", fg="#8b96a8", font=("Segoe UI", 9), anchor="w")
+        self.last_saved.pack(side="left", fill="x", expand=True)
+        ttk.Button(footer, text="Open saved files", style="Secondary.TButton", command=self.open_saved_folder).pack(side="right")
+        ttk.Button(footer, text="Open KVI Planner", style="Secondary.TButton", command=lambda: webbrowser.open(self.site_url)).pack(side="right", padx=(0, 9))
 
-        capture_actions = tk.Frame(body, bg="#090c12")
-        capture_actions.pack(fill="x", pady=(16, 4))
-        self.start_capture_button = ttk.Button(capture_actions, text="Start capture", style="Primary.TButton", command=self.start_capture)
-        self.start_capture_button.pack(side="left", fill="x", expand=True)
-        self.finish_capture_button = ttk.Button(capture_actions, text="Finish & save JSON", style="Secondary.TButton", command=self.finish_capture, state="disabled")
-        self.finish_capture_button.pack(side="left", fill="x", expand=True, padx=(10, 0))
+    def open_scan(self, scan_type: str):
+        ScanDialog(self, scan_type, self.scans.get(scan_type, []))
 
-        results = tk.Frame(body, bg="#10151e", highlightbackground="#2a3545", highlightthickness=1)
-        results.pack(fill="x", pady=(16, 0))
-        tk.Label(results, text="CAPTURE RESULTS", bg="#10151e", fg="#ff9a5a", font=("Segoe UI", 9, "bold")).pack(anchor="w", padx=14, pady=(11, 5))
-        self.result_labels = {}
-        for key, title in [
-            ("allianceMembers", "Alliance members, power & ranks"),
-            ("statePlayers", "State player power ranking"),
-            ("statePlayerKills", "State player kill ranking"),
-            ("stateAlliances", "Alliance power ranking"),
-            ("stateAllianceKills", "Alliance kill ranking"),
-            ("archive", "Raw & decoded analysis archive"),
-        ]:
-            row = tk.Frame(results, bg="#10151e")
-            row.pack(fill="x", padx=14, pady=3)
-            dot = tk.Label(row, text="●", bg="#10151e", fg="#596579", font=("Segoe UI", 10))
-            dot.pack(side="left", padx=(0, 8))
-            tk.Label(row, text=title, bg="#10151e", fg="#c3ccd9", font=("Segoe UI", 9), width=31, anchor="w").pack(side="left")
-            detail = tk.Label(row, text="Waiting for capture", bg="#10151e", fg="#8b96a8", font=("Segoe UI", 9), anchor="w")
-            detail.pack(side="left", fill="x", expand=True)
-            self.result_labels[key] = (dot, detail)
-        tk.Frame(results, bg="#10151e", height=7).pack()
+    def approve_scan(self, scan_type: str, rows: list[dict]):
+        self.scans[scan_type] = rows
+        self.status_labels[scan_type].configure(text=f"Approved · {len(rows)} rows", fg="#61d095")
+        self.refresh_summary()
 
-        steps = tk.Frame(body, bg="#090c12")
-        steps.pack(fill="x", pady=(20, 8))
-        tk.Label(steps, text="HOW TO SYNC", bg="#090c12", fg="#ff9a5a", font=("Segoe UI", 9, "bold")).pack(anchor="w", pady=(0, 9))
-        for number, text in [("1", "Click Start capture here or in the Alliance tab; wait for Listening."), ("2", "Open Alliance > Members (not ranking), then State player power and alliance power."), ("3", "Click Finish & save JSON. Captured categories are imported even if another is missing.")]:
-            row = tk.Frame(steps, bg="#090c12")
-            row.pack(fill="x", pady=4)
-            tk.Label(row, text=number, bg="#202936", fg="#ff9a5a", font=("Segoe UI", 9, "bold"), width=3).pack(side="left")
-            tk.Label(row, text=text, bg="#090c12", fg="#c3ccd9", font=("Segoe UI", 9), anchor="w").pack(side="left", padx=10)
+    def refresh_summary(self):
+        lines = [f"{SCAN_TYPES[key][0]}: {len(self.scans.get(key, []))}" for key in SCAN_TYPES if self.scans.get(key)]
+        total = sum(len(rows) for rows in self.scans.values())
+        self.summary.configure(text=("\n".join(lines) + f"\n\nTotal approved rows: {total}") if lines else "No approved rows yet")
+        self.save_button.configure(state="normal" if total else "disabled")
 
-        self.log = tk.Label(body, text="", bg="#0d131c", fg="#8b96a8", font=("Consolas", 9), anchor="w", justify="left", padx=12, pady=8)
-        self.log.configure(wraplength=620)
-        self.log.pack(fill="x", pady=(10, 14))
-        actions = tk.Frame(body, bg="#090c12")
-        actions.pack(fill="x", side="bottom")
-        ttk.Button(actions, text="Stop helper", style="Secondary.TButton", command=self.stop).pack(side="right")
-        ttk.Button(actions, text="Open KVI Planner", style="Primary.TButton", command=self.open_planner).pack(side="right", padx=(0, 10))
-        ttk.Button(actions, text="Open saved files", style="Secondary.TButton", command=self.open_saved_folder).pack(side="left")
-
-    def worker_command(self):
-        if getattr(sys, "frozen", False):
-            return [sys.executable, "--worker", "--site-url", self.site_url]
-        return [sys.executable, str(Path(__file__).with_name("darkwar_sync.py")), "--site-url", self.site_url]
-
-    def start_worker(self):
-        self.process = subprocess.Popen(self.worker_command(), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace", creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        threading.Thread(target=self.read_output, daemon=True).start()
-
-    def read_output(self):
-        assert self.process and self.process.stdout
-        for line in self.process.stdout:
-            if line.strip():
-                self.messages.put(line.strip())
-        code = self.process.wait()
-        self.messages.put(f"__EXIT__:{code}")
-
-    def set_status(self, title: str, detail: str, color: str):
-        self.status.configure(text=title)
-        self.detail.configure(text=detail)
-        self.dot.configure(fg=color)
-
-    def reset_capture_results(self):
-        for dot, detail in self.result_labels.values():
-            dot.configure(fg="#596579")
-            detail.configure(text="Waiting for capture", fg="#8b96a8")
-
-    def show_capture_results(self, result: dict):
-        summary = result.get("captureSummary", {})
-        players = result.get("players", [])
-        alliance_tag = next((str(player.get("allianceTag") or "") for player in players if player.get("allianceTag")), "")
-        prefix = f"[{alliance_tag}] " if alliance_tag else ""
-        values = {
-            "allianceMembers": (int(summary.get("allianceMembers") or 0), f"{prefix}{int(summary.get('allianceMembers') or 0)} members read"),
-            "statePlayers": (int(summary.get("statePlayers") or 0), f"{int(summary.get('statePlayers') or 0)} ranked players read"),
-            "statePlayerKills": (int(summary.get("statePlayerKills") or 0), f"{int(summary.get('statePlayerKills') or 0)} player kill rows read"),
-            "stateAlliances": (int(summary.get("stateAlliances") or 0), f"{int(summary.get('stateAlliances') or 0)} ranked alliances read"),
-            "stateAllianceKills": (int(summary.get("stateAllianceKills") or 0), f"{int(summary.get('stateAllianceKills') or 0)} alliance kill rows read"),
-        }
-        requested = set(summary.get("requestedCommands", []))
-        expected_commands = {
-            "allianceMembers": {"al.rank"},
-            "statePlayers": {"server.rank", "building.rank"},
-            "statePlayerKills": {"kill.rank"},
-            "stateAlliances": {"alliance.rank"},
-            "stateAllianceKills": {"kill.al.rank"},
-        }
-        for key, (count, text) in values.items():
-            dot, detail = self.result_labels[key]
-            dot.configure(fg="#61d095" if count else "#ff6b73")
-            request_seen = bool(requested & expected_commands[key])
-            missing_text = "Request seen · response incomplete" if request_seen else "Not read · reopen this screen during capture"
-            detail.configure(text=text if count else missing_text, fg="#8ee2b5" if count else "#ff9ba2")
-        dot, detail = self.result_labels["archive"]
-        decoded = int(summary.get("decodedResponses") or 0)
-        packets = int(summary.get("capturedPackets") or 0)
-        dot.configure(fg="#61d095" if packets else "#ff6b73")
-        detail.configure(text=f"{packets} packets · {decoded} decoded responses saved", fg="#8ee2b5" if packets else "#ff9ba2")
-        core_total = sum(int(summary.get(key) or 0) for key in ("allianceMembers", "statePlayers", "stateAlliances"))
-        captured_total = core_total + sum(int(summary.get(key) or 0) for key in ("statePlayerKills", "stateAllianceKills"))
-        missing = summary.get("missing", [])
-        if not captured_total:
-            self.set_status("Capture incomplete", "Ranking requests were seen, but their complete responses were not captured. Reopen each list, wait for it to load, then finish.", "#ff6b73")
-        elif missing:
-            self.set_status("Capture partially complete", "Saved everything read. Red rows must be reopened in a new capture.", "#f6bd60")
-        else:
-            self.set_status("Capture complete", "All core ranking categories were read and saved", "#61d095")
-
-    def poll_messages(self):
+    def save_json(self):
         try:
-            while True:
-                message = self.messages.get_nowait()
-                if message.startswith("[READY]"):
-                    self.set_status("Connected", "KVI Planner is open and the helper is ready", "#61d095")
-                    self.start_capture_button.configure(state="normal")
-                elif message.startswith("[CAPTURING]"):
-                    self.set_status("Listening for game data", "Open alliance members and both State power rankings", "#62a5ff")
-                    self.reset_capture_results()
-                    self.start_capture_button.configure(state="disabled")
-                    self.finish_capture_button.configure(state="normal")
-                elif message.startswith("[COMPLETE]"):
-                    self.set_status("Capture complete", "JSON is ready for browser import or manual upload", "#61d095")
-                    self.start_capture_button.configure(state="normal")
-                    self.finish_capture_button.configure(state="disabled")
-                elif message.startswith("[SAVED]"):
-                    path = message.split("]", 1)[-1].strip()
-                    self.log.configure(text=f"Saved JSON: {path}")
-                elif message.startswith("__CAPTURE_RESULT__:"):
-                    self.show_capture_results(json.loads(message.split(":", 1)[1]))
-                elif message.startswith("[ACTION NEEDED]") or message.startswith("[ERROR]"):
-                    self.set_status("Action needed", message.split("]", 1)[-1].strip(), "#ff6b73")
-                    self.start_capture_button.configure(state="normal")
-                    self.finish_capture_button.configure(state="disabled")
-                elif message.startswith("__REQUEST_ERROR__:"):
-                    self.set_status("Action needed", message.split(":", 1)[1], "#ff6b73")
-                    self.start_capture_button.configure(state="normal")
-                    self.finish_capture_button.configure(state="disabled")
-                elif message.startswith("__EXIT__:"):
-                    code = int(message.split(":", 1)[1])
-                    if code and not self.closing:
-                        self.set_status("Helper stopped", "Review the message above, then start the app again", "#ff6b73")
-                else:
-                    self.log.configure(text=message[:100])
-        except queue.Empty:
-            pass
-        if self.root.winfo_exists():
-            self.root.after(100, self.poll_messages)
+            json_path, csv_path = darkwar_sync.save_game_snapshot(build_game_data(self.scans))
+        except Exception as error:
+            messagebox.showerror("KVI OCR Sync", str(error), parent=self.root)
+            return
+        self.last_saved.configure(text=f"Saved: {json_path.name}")
+        messagebox.showinfo("Game Data saved", f"Upload this file on the Alliance page:\n\n{json_path}\n\nAlliance CSV was also saved:\n{csv_path}", parent=self.root)
 
-    def open_planner(self):
-        if not darkwar_sync.reconnect_existing(self.site_url):
-            self.set_status("Not connected", "Wait a moment and try Open KVI Planner again", "#f6bd60")
-
-    def capture_request(self, path: str):
-        def request_worker():
-            try:
-                connection = json.loads(darkwar_sync.CONNECTION_FILE.read_text(encoding="utf-8"))
-                request = urllib.request.Request(
-                    f"{connection['url']}{path}",
-                    method="POST",
-                    headers={"X-KVI-Sync-Token": connection["token"]},
-                )
-                response_body = urllib.request.urlopen(request, timeout=90).read()
-                if path == "/capture/finish":
-                    self.messages.put(f"__CAPTURE_RESULT__:{response_body.decode('utf-8')}")
-            except urllib.error.HTTPError as error:
-                try:
-                    detail = json.loads(error.read().decode("utf-8")).get("error", str(error))
-                except Exception:
-                    detail = str(error)
-                self.messages.put(f"__REQUEST_ERROR__:{detail}")
-            except Exception as error:
-                self.messages.put(f"__REQUEST_ERROR__:{error}")
-        threading.Thread(target=request_worker, daemon=True).start()
-
-    def start_capture(self):
-        self.set_status("Starting capture...", "Preparing Windows packet capture", "#f6bd60")
-        self.start_capture_button.configure(state="disabled")
-        self.capture_request("/capture/start")
-
-    def finish_capture(self):
-        self.set_status("Reading captured data...", "The JSON will be saved to your Desktop", "#f6bd60")
-        self.finish_capture_button.configure(state="disabled")
-        self.capture_request("/capture/finish")
+    def reset_session(self):
+        if self.scans and not messagebox.askyesno("Reset OCR session", "Discard every approved OCR category?", parent=self.root):
+            return
+        self.scans.clear()
+        for key, label in self.status_labels.items():
+            label.configure(text=f"Not scanned · open {SCAN_TYPES[key][1]} · max {OcrAccumulator(key).limit}", fg="#7f8a9d")
+        self.refresh_summary()
 
     def open_saved_folder(self):
         folder = darkwar_sync.desktop_directory() / "KVI Dark War Sync"
         folder.mkdir(parents=True, exist_ok=True)
         os.startfile(folder)
 
-    def request_shutdown(self):
-        try:
-            connection = json.loads(darkwar_sync.CONNECTION_FILE.read_text(encoding="utf-8"))
-            request = urllib.request.Request(f"{connection['url']}/shutdown", method="POST", headers={"X-KVI-Sync-Token": connection["token"]})
-            urllib.request.urlopen(request, timeout=3).read()
-        except Exception:
-            if self.process and self.process.poll() is None:
-                self.process.terminate()
-
-    def stop(self):
-        if self.closing:
-            return
-        self.closing = True
-        self.set_status("Stopping...", "Ending local capture safely", "#f6bd60")
-        threading.Thread(target=self.request_shutdown, daemon=True).start()
-        self.root.after(1200, self.close_window)
-
-    def close_window(self):
-        if self.root.winfo_exists():
-            self.root.destroy()
-
     def run(self):
         self.root.mainloop()
 
 
 def main():
-    parser = argparse.ArgumentParser(description="KVI Dark War Sync desktop companion")
+    parser = argparse.ArgumentParser(description="Read visible Dark War rankings with OCR.")
     parser.add_argument("--site-url", default=DEFAULT_SITE)
+    parser.add_argument("--ocr-image", nargs=2, metavar=("SCAN_TYPE", "IMAGE"), help="Parse one screenshot and print rows as JSON.")
     args = parser.parse_args()
+    if args.ocr_image:
+        from PIL import Image
+        scan_type, path = args.ocr_image
+        print(json.dumps(parse_image(Image.open(Path(path)), scan_type), ensure_ascii=False, indent=2))
+        return
     SyncWindow(args.site_url).run()
 
 
 if __name__ == "__main__":
-    if not worker_mode():
-        main()
+    main()

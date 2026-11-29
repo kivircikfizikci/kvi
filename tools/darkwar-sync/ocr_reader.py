@@ -1,0 +1,434 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime, timezone
+import hashlib
+import re
+import threading
+import unicodedata
+
+from PIL import Image, ImageGrab
+from rapidocr import RapidOCR
+import win32api
+import win32con
+import win32gui
+import win32process
+
+
+SCAN_TYPES = {
+    "alliance_members": ("Alliance members", "Members"),
+    "alliance_power": ("Alliance member CP", "Ranking · CP"),
+    "alliance_kills": ("Alliance member kills", "Ranking · Kills"),
+    "state_player_power": ("State player CP", "Personal CP"),
+    "state_player_kills": ("State player kills", "Personal Kills"),
+    "state_player_level": ("State player watchtower level", "Watchtower Level"),
+    "state_alliance_power": ("State alliance CP ranking", "Alliance CP"),
+    "state_alliance_kills": ("State alliance kill ranking", "Alliance Kills"),
+}
+
+RANKING_TYPES = set(SCAN_TYPES) - {"alliance_members"}
+SCAN_LIMITS = {
+    "alliance_members": 100,
+    "alliance_power": 100,
+    "alliance_kills": 100,
+    "state_player_power": 150,
+    "state_player_kills": 150,
+    "state_player_level": 150,
+    "state_alliance_power": 150,
+    "state_alliance_kills": 150,
+}
+
+
+@dataclass(frozen=True)
+class OcrToken:
+    text: str
+    confidence: float
+    left: float
+    top: float
+    right: float
+    bottom: float
+
+    @property
+    def x(self) -> float:
+        return (self.left + self.right) / 2
+
+    @property
+    def y(self) -> float:
+        return (self.top + self.bottom) / 2
+
+
+_engine: RapidOCR | None = None
+_engine_lock = threading.Lock()
+
+
+def ocr_engine() -> RapidOCR:
+    global _engine
+    with _engine_lock:
+        if _engine is None:
+            _engine = RapidOCR()
+    return _engine
+
+
+def tokens_from_image(image: Image.Image) -> list[OcrToken]:
+    result = ocr_engine()(image.convert("RGB"), text_score=0.50)
+    if result.boxes is None:
+        return []
+    tokens = []
+    for box, text, score in zip(result.boxes, result.txts, result.scores):
+        xs, ys = [float(point[0]) for point in box], [float(point[1]) for point in box]
+        tokens.append(OcrToken(str(text).strip(), float(score), min(xs), min(ys), max(xs), max(ys)))
+    return tokens
+
+
+def _process_name(pid: int) -> str:
+    try:
+        handle = win32api.OpenProcess(win32con.PROCESS_QUERY_INFORMATION | win32con.PROCESS_VM_READ, False, pid)
+        try:
+            return win32process.GetModuleFileNameEx(handle, 0).rsplit("\\", 1)[-1]
+        finally:
+            win32api.CloseHandle(handle)
+    except Exception:
+        return ""
+
+
+def find_darkwar_window() -> int:
+    matches: list[int] = []
+
+    def visit(hwnd: int, _extra: object):
+        if not win32gui.IsWindowVisible(hwnd) or win32gui.IsIconic(hwnd):
+            return
+        _thread, pid = win32process.GetWindowThreadProcessId(hwnd)
+        title = win32gui.GetWindowText(hwnd).lower()
+        process = _process_name(pid).lower()
+        if process == "darkwar.exe" or "dark war" in title or title == "darkwar":
+            left, top, right, bottom = win32gui.GetWindowRect(hwnd)
+            if right - left >= 500 and bottom - top >= 500:
+                matches.append(hwnd)
+
+    win32gui.EnumWindows(visit, None)
+    if not matches:
+        raise RuntimeError("Dark War window was not found. Open the game and keep the ranking screen visible.")
+    return max(matches, key=lambda hwnd: (win32gui.GetWindowRect(hwnd)[2] - win32gui.GetWindowRect(hwnd)[0]) * (win32gui.GetWindowRect(hwnd)[3] - win32gui.GetWindowRect(hwnd)[1]))
+
+
+def capture_darkwar_window(region: tuple[int, int, int, int] | None = None) -> Image.Image:
+    image = ImageGrab.grab(window=find_darkwar_window(), include_layered_windows=True)
+    if region is None:
+        return image
+    left, top, right, bottom = region
+    left, right = sorted((max(0, min(image.width, int(left))), max(0, min(image.width, int(right)))))
+    top, bottom = sorted((max(0, min(image.height, int(top))), max(0, min(image.height, int(bottom)))))
+    if right - left < 20 or bottom - top < 20:
+        raise RuntimeError("The selected scan area is too small.")
+    return image.crop((left, top, right, bottom))
+
+
+def normalize_name(value: str) -> str:
+    value = unicodedata.normalize("NFKC", value).strip()
+    value = re.sub(r"\s+", " ", value)
+    return value.strip(" |")
+
+
+def identity(value: str) -> str:
+    return re.sub(r"[^\w]+", "", normalize_name(value).casefold(), flags=re.UNICODE)
+
+
+def _digits(value: str) -> str:
+    table = str.maketrans({"O": "0", "o": "0", "I": "1", "l": "1", "|": "1", "S": "5"})
+    return re.sub(r"\D", "", value.translate(table))
+
+
+def integer_value(value: str) -> int | None:
+    digits = _digits(value)
+    return int(digits) if digits else None
+
+
+def split_tag_name(value: str) -> tuple[str, str]:
+    value = normalize_name(value)
+    match = re.match(r"^\[([^\]]{1,12})\]\s*(.+)$", value)
+    if not match:
+        return "", value
+    return normalize_name(match.group(1)), normalize_name(match.group(2))
+
+
+def _looks_like_value(token: OcrToken, width: int, scan_type: str) -> bool:
+    if token.x < width * 0.62:
+        return False
+    value = integer_value(token.text)
+    if value is None:
+        return False
+    if scan_type == "state_player_level":
+        return 1 <= value <= 50
+    return value >= 100
+
+
+def _name_near(tokens: list[OcrToken], value: OcrToken, width: int) -> OcrToken | None:
+    candidates = [
+        token for token in tokens
+        if width * 0.20 <= token.x <= width * 0.62
+        and abs(token.y - value.y) <= max(18, (value.bottom - value.top) * 1.25)
+        and not re.fullmatch(r"R[1-5]", token.text, re.I)
+        and token.text.lower() not in {"survivor", "name", "ranking", "cp", "kills", "level"}
+        and len(token.text.strip()) >= 2
+    ]
+    return max(candidates, key=lambda token: (token.confidence, len(token.text)), default=None)
+
+
+def parse_ranking_tokens(tokens: list[OcrToken], size: tuple[int, int], scan_type: str) -> list[dict]:
+    width, height = size
+    rows = []
+    for value_token in tokens:
+        if not (height * 0.10 <= value_token.y <= height * 0.90):
+            continue
+        if not _looks_like_value(value_token, width, scan_type):
+            continue
+        name_token = _name_near(tokens, value_token, width)
+        if not name_token:
+            continue
+        value = integer_value(value_token.text)
+        if value is None:
+            continue
+        tag, name = split_tag_name(name_token.text)
+        if not name or name.lower() in {"survivor", "alliance name"}:
+            continue
+        rows.append({
+            "name": name,
+            "tag": tag,
+            "value": value,
+            "confidence": round(min(name_token.confidence, value_token.confidence), 4),
+            "screenY": round(value_token.y, 1),
+        })
+    unique = {}
+    for row in rows:
+        key = (identity(row.get("tag", "")), identity(row["name"]))
+        if key not in unique or row["confidence"] > unique[key]["confidence"]:
+            unique[key] = row
+    return list(unique.values())
+
+
+def _member_power_level(value: str) -> tuple[int | None, int | None]:
+    normalized = value.translate(str.maketrans({"O": "0", "o": "0", "I": "1", "l": "1"})).replace(" ", "")
+    match = re.search(r"(\d+)(?:[.,](\d{1,2}))?M$", normalized, re.I)
+    if not match:
+        return None, None
+    whole, fraction = match.group(1), match.group(2) or ""
+    choices = []
+    for split in (2, 1):
+        if len(whole) <= split:
+            continue
+        level, power_whole = int(whole[:split]), whole[split:]
+        if 1 <= level <= 50 and 1 <= int(power_whole) <= 999:
+            power = int(float(f"{power_whole}.{fraction}" if fraction else power_whole) * 1_000_000)
+            choices.append((level, power))
+    return choices[0] if choices else (None, None)
+
+
+def parse_member_tokens(tokens: list[OcrToken], size: tuple[int, int]) -> list[dict]:
+    width, height = size
+    rank_headers = sorted(
+        (token for token in tokens if re.fullmatch(r"R[1-5]", token.text.strip(), re.I)),
+        key=lambda token: token.y,
+    )
+    rows = []
+    for detail in tokens:
+        level, power = _member_power_level(detail.text)
+        if level is None or power is None or not (height * 0.30 <= detail.y <= height * 0.96):
+            continue
+        candidates = [
+            token for token in tokens
+            if abs(token.x - detail.x) <= width * 0.09
+            and 8 <= detail.y - token.y <= 30
+            and len(token.text.strip()) >= 2
+            and token.text.lower() not in {"online", "vacant"}
+            and not re.fullmatch(r"\d+[mhd]\s+ago", token.text.strip(), re.I)
+        ]
+        name_token = max(candidates, key=lambda token: (token.confidence, len(token.text)), default=None)
+        if not name_token:
+            continue
+        name = normalize_name(name_token.text)
+        if name.startswith("O") and name_token.left < detail.left - 2:
+            name = name[1:].lstrip()
+        preceding = [header for header in rank_headers if header.y < name_token.y]
+        rank = preceding[-1].text.upper() if preceding else ""
+        rows.append({
+            "name": name,
+            "power": power,
+            "level": level,
+            "allianceRank": rank,
+            "confidence": round(min(name_token.confidence, detail.confidence), 4),
+            "screenY": round(name_token.y, 1),
+        })
+    unique = {}
+    for row in rows:
+        key = identity(row["name"])
+        if key and (key not in unique or row["confidence"] > unique[key]["confidence"]):
+            unique[key] = row
+    return list(unique.values())
+
+
+def parse_image(image: Image.Image, scan_type: str) -> list[dict]:
+    if scan_type not in SCAN_TYPES:
+        raise ValueError(f"Unknown OCR scan type: {scan_type}")
+    tokens = tokens_from_image(image)
+    return parse_member_tokens(tokens, image.size) if scan_type == "alliance_members" else parse_ranking_tokens(tokens, image.size, scan_type)
+
+
+class OcrAccumulator:
+    def __init__(self, scan_type: str, seed: list[dict] | None = None):
+        self.scan_type = scan_type
+        self.limit = SCAN_LIMITS[scan_type]
+        self._rows: dict[str, dict] = {}
+        for row in seed or []:
+            self.add([row])
+
+    def add(self, rows: list[dict]):
+        for row in rows:
+            name_key = identity(str(row.get("name") or ""))
+            if not name_key:
+                continue
+            tag_key = identity(str(row.get("tag") or ""))
+            key = f"{tag_key}:{name_key}" if tag_key else name_key
+            current = self._rows.get(key)
+            if current is None and len(self._rows) >= self.limit:
+                continue
+            if current is None or float(row.get("confidence") or 0) >= float(current.get("confidence") or 0):
+                self._rows[key] = dict(row)
+
+    def rows(self) -> list[dict]:
+        rows = list(self._rows.values())
+        if self.scan_type == "alliance_members":
+            return sorted(rows, key=lambda row: (-int(row.get("power") or 0), identity(row.get("name", ""))))[:self.limit]
+        rows.sort(key=lambda row: (-int(row.get("value") or 0), identity(row.get("name", ""))))
+        return [{**row, "rank": index + 1} for index, row in enumerate(rows[:self.limit])]
+
+
+def _pseudo_uid(kind: str, tag: str, name: str) -> str:
+    digest = hashlib.sha256(f"{kind}|{identity(tag)}|{identity(name)}".encode("utf-8")).hexdigest()[:20]
+    return f"ocr:{kind}:{digest}"
+
+
+def _index(rows: list[dict]) -> dict[str, dict]:
+    return {identity(str(row.get("name") or "")): row for row in rows if row.get("name")}
+
+
+def build_game_data(scans: dict[str, list[dict]]) -> dict:
+    scans = {
+        scan_type: OcrAccumulator(scan_type, scans.get(scan_type, [])).rows()
+        for scan_type in SCAN_TYPES
+    }
+    captured_at = datetime.now(timezone.utc).isoformat()
+    members = _index(scans.get("alliance_members", []))
+    alliance_power = scans.get("alliance_power", [])
+    alliance_kills = _index(scans.get("alliance_kills", []))
+    roster_source = alliance_power or [
+        {"name": row["name"], "value": row.get("power", 0), "rank": index + 1}
+        for index, row in enumerate(sorted(members.values(), key=lambda item: -int(item.get("power") or 0)))
+    ]
+    players = []
+    for index, row in enumerate(roster_source):
+        key = identity(row["name"])
+        member, kills = members.get(key, {}), alliance_kills.get(key, {})
+        players.append({
+            "name": row["name"],
+            "power": int(row.get("value") or member.get("power") or 0),
+            "totalKills": int(kills.get("value") or 0),
+            "rank": int(row.get("rank") or index + 1),
+            "allianceRank": member.get("allianceRank") or "R1",
+            "mainBuildingLevel": int(member.get("level") or 0),
+            "sex": 0,
+            "country": "",
+            "allianceTag": "",
+            "allianceName": "",
+        })
+
+    player_kills = _index(scans.get("state_player_kills", []))
+    player_levels = _index(scans.get("state_player_level", []))
+    state_players = []
+    for index, row in enumerate(scans.get("state_player_power", [])):
+        key = identity(row["name"])
+        kills, level = player_kills.get(key, {}), player_levels.get(key, {})
+        uid = _pseudo_uid("player", row.get("tag", ""), row["name"])
+        state_players.append({
+            "uid": uid,
+            "name": row["name"],
+            "rank": int(row.get("rank") or index + 1),
+            "power": int(row.get("value") or 0),
+            "totalKills": int(kills.get("value") or 0) or None,
+            "sex": None,
+            "level": int(level.get("value") or 0) or None,
+            "watchtowerLevel": int(level.get("value") or 0) or None,
+            "allianceName": "",
+            "allianceTag": row.get("tag", ""),
+            "country": "",
+        })
+
+    alliance_kill_rows = _index(scans.get("state_alliance_kills", []))
+    state_alliances = []
+    for index, row in enumerate(scans.get("state_alliance_power", [])):
+        state_alliances.append({
+            "uid": _pseudo_uid("alliance", row.get("tag", ""), row["name"]),
+            "name": row["name"],
+            "tag": row.get("tag", ""),
+            "rank": int(row.get("rank") or index + 1),
+            "power": int(row.get("value") or 0),
+            "leader": "",
+            "currentMembers": 0,
+            "maxMembers": 0,
+            "country": "",
+        })
+
+    state_player_kills = []
+    for index, row in enumerate(scans.get("state_player_kills", [])):
+        state_player_kills.append({
+            "uid": _pseudo_uid("player", row.get("tag", ""), row["name"]),
+            "name": row["name"],
+            "rank": int(row.get("rank") or index + 1),
+            "totalKills": int(row.get("value") or 0),
+        })
+    state_alliance_kills = []
+    for index, row in enumerate(scans.get("state_alliance_kills", [])):
+        state_alliance_kills.append({
+            "uid": _pseudo_uid("alliance", row.get("tag", ""), row["name"]),
+            "name": row["name"],
+            "tag": row.get("tag", ""),
+            "rank": int(row.get("rank") or index + 1),
+            "totalKills": int(row.get("value") or 0),
+        })
+
+    result = {
+        "source": "dark-war-ocr",
+        "capturedAt": captured_at,
+        "players": players,
+        "playerPositions": [],
+        "playerProfileUpdates": [],
+        "statePlayerKillRanking": state_player_kills,
+        "stateAllianceKillRanking": state_alliance_kills,
+        "captureSummary": {
+            "allianceMembers": len(players),
+            "statePlayers": len(state_players),
+            "statePlayerKills": len(state_player_kills),
+            "statePlayerWatchtowerLevels": len(scans.get("state_player_level", [])),
+            "stateAlliances": len(state_alliances),
+            "stateAllianceKills": len(state_alliance_kills),
+            "capturedPackets": 0,
+            "decodedRequests": 0,
+            "decodedResponses": 0,
+            "recognizedResponses": sorted(key for key, rows in scans.items() if rows),
+            "requestedCommands": [],
+            "missing": [
+                name for name, present in (
+                    ("allianceMembers", bool(players)),
+                    ("statePlayers", bool(state_players)),
+                    ("stateAlliances", bool(state_alliances)),
+                ) if not present
+            ],
+        },
+    }
+    if state_players or state_alliances:
+        result["stateSnapshot"] = {
+            "id": captured_at,
+            "capturedAt": captured_at,
+            "playerRanking": state_players,
+            "allianceRanking": state_alliances,
+        }
+    return result
