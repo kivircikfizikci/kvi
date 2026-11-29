@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import ctypes
 import json
 import os
 from pathlib import Path
@@ -33,8 +34,6 @@ class RegionSelector:
         self.window.overrideredirect(True)
         self.window.geometry(f"{self.display_width}x{self.display_height}+{left}+{top}")
         self.window.configure(bg="#000000")
-        self.window.transient(owner)
-        self.window.grab_set()
         self.window.attributes("-topmost", True)
         display_size = (self.display_width, self.display_height)
         display = image if image.size == display_size else image.resize(display_size, Image.Resampling.LANCZOS)
@@ -51,7 +50,34 @@ class RegionSelector:
         self.canvas.bind("<Button-3>", lambda _event: self.cancel())
         self.window.bind("<Escape>", lambda _event: self.cancel())
         self.window.bind("<Return>", lambda _event: self.use_full())
+        self.window.protocol("WM_DELETE_WINDOW", self.cancel)
+        # Map the borderless window before making it modal; otherwise Windows
+        # can leave it behind the game and the application appears frozen.
+        self.window.update_idletasks()
+        self.window.deiconify()
+        self.window.lift()
+        self.window.after_idle(self.activate)
+
+    def activate(self):
+        if not self.window.winfo_exists():
+            return
+        self.window.lift()
+        self.window.attributes("-topmost", True)
         self.window.focus_force()
+        self.window.grab_set()
+
+    def close(self):
+        if not self.window.winfo_exists():
+            return
+        try:
+            self.window.grab_release()
+        except tk.TclError:
+            pass
+        self.window.destroy()
+        if self.owner.winfo_exists():
+            self.owner.deiconify()
+            self.owner.lift()
+            self.owner.focus_force()
 
     def point(self, event) -> tuple[int, int]:
         return max(0, min(self.display_width, event.x)), max(0, min(self.display_height, event.y))
@@ -80,16 +106,14 @@ class RegionSelector:
             round(right * self.scale_x), round(bottom * self.scale_y),
         )
         self.on_selected(region, self.image.size)
-        self.window.destroy()
+        self.close()
 
     def use_full(self):
         self.on_selected((0, 0, self.image.width, self.image.height), self.image.size)
-        self.window.destroy()
+        self.close()
 
     def cancel(self):
-        self.window.destroy()
-        if self.owner.winfo_exists():
-            self.owner.after(50, self.owner.lift)
+        self.close()
 
 
 class ScanDialog:
@@ -193,6 +217,9 @@ class ScanDialog:
             self.status.configure(text=str(error))
             self.status_dot.configure(fg="#ff6b73")
             return
+        if self.selector is not None and self.selector.window.winfo_exists():
+            self.selector.close()
+        self.window.withdraw()
         self.selector = RegionSelector(self.window, image, bounds, self.set_region)
 
     def set_region(self, region: tuple[int, int, int, int], image_size: tuple[int, int]):
@@ -292,6 +319,8 @@ class ScanDialog:
 
     def discard(self):
         self.stop_event.set()
+        if self.selector is not None and self.selector.window.winfo_exists():
+            self.selector.close()
         self.window.destroy()
 
 
@@ -431,7 +460,17 @@ def main():
         scan_type, path = args.ocr_image
         print(json.dumps(parse_image(Image.open(Path(path)), scan_type), ensure_ascii=False, indent=2))
         return
-    SyncWindow(args.site_url).run()
+    mutex = ctypes.windll.kernel32.CreateMutexW(None, False, "Local\\KVI_DarkWar_OCR_Sync_GUI")
+    if not mutex:
+        return
+    if ctypes.windll.kernel32.GetLastError() == 183:
+        ctypes.windll.kernel32.CloseHandle(mutex)
+        ctypes.windll.user32.MessageBoxW(None, "KVI Dark War OCR Sync is already open.", "KVI OCR Sync", 0x40)
+        return
+    try:
+        SyncWindow(args.site_url).run()
+    finally:
+        ctypes.windll.kernel32.CloseHandle(mutex)
 
 
 if __name__ == "__main__":

@@ -100,7 +100,9 @@ def find_darkwar_window() -> int:
         _thread, pid = win32process.GetWindowThreadProcessId(hwnd)
         title = win32gui.GetWindowText(hwnd).lower()
         process = _process_name(pid).lower()
-        if process == "darkwar.exe" or "dark war" in title or title == "darkwar":
+        # A broad title match also catches "KVI Dark War OCR Sync" itself.
+        # Only accept the game executable (or its exact game window title).
+        if process == "darkwar.exe" or title == "darkwar":
             left, top, right, bottom = win32gui.GetWindowRect(hwnd)
             if right - left >= 500 and bottom - top >= 500:
                 matches.append(hwnd)
