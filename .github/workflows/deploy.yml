@@ -1,7 +1,7 @@
 name: Deploy to GitHub Pages
 on:
   push:
-    branches: [main, pcap-only]
+    branches: [main, working-exe]
   workflow_dispatch:
 permissions:
   contents: read

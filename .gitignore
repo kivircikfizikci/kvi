@@ -7,6 +7,12 @@ build/
 *.spec
 !tools/darkwar-sync/KVI-DarkWar-Sync.spec
 *.local
+# Game capture artifacts must never be committed
+*.pcapng
+*.pcap
+*.etl
+KVI-Capture-*
+KVI-Game-Data-*
 .DS_Store
 coverage/
 .chrome-*/
