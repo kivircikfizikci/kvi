@@ -1,5 +1,5 @@
 import type { BlackGoldParticipant } from '../../types'
-import { BGB_GRID_SIZE, BGB_OBJECTIVE_SIZE, BGB_PARTICIPANT_SIZE, BGB_TILE_SIZE, BLACK_GOLD_LANDING_SLOTS, BLACK_GOLD_LANDING_ZONES, BLACK_GOLD_OBJECTIVES, landingSlots, toGamePoint, type BlackGoldBaseSide, type BlackGoldCamera, type BlackGoldObjective, type BlackGoldObjectiveType, type BlackGoldPoint, type BlackGoldRect, footprint, projectBlackGold, unprojectBlackGold } from './blackGoldGeometry'
+import { BGB_GRID_SIZE, BGB_OBJECTIVE_SIZE, BGB_PARTICIPANT_SIZE, BGB_TILE_SIZE, BLACK_GOLD_LANDING_ZONES, BLACK_GOLD_OBJECTIVES, landingSlots, toGamePoint, type BlackGoldBaseSide, type BlackGoldCamera, type BlackGoldObjective, type BlackGoldObjectiveType, type BlackGoldPoint, type BlackGoldRect, footprint, projectBlackGold, unprojectBlackGold } from './blackGoldGeometry'
 import { placeBlackGoldLabel } from './blackGoldLabels'
 import { drawPlayerMarker } from './mapRenderer'
 
@@ -138,7 +138,7 @@ function objectiveIcon(ctx:CanvasRenderingContext2D,objective:BlackGoldObjective
   ctx.restore()
 }
 
-function drawLandingZone(ctx:CanvasRenderingContext2D,camera:BlackGoldCamera,w:number,h:number,side:BlackGoldBaseSide,own:boolean,teamColor:string,showLabels:boolean){
+function drawLandingZone(ctx:CanvasRenderingContext2D,camera:BlackGoldCamera,w:number,h:number,side:BlackGoldBaseSide,own:boolean,teamColor:string){
   const zone=BLACK_GOLD_LANDING_ZONES[side]
   const a=projectBlackGold({x:zone.minX-.5,y:zone.minY-.5},camera,w,h),b=projectBlackGold({x:zone.maxX+.5,y:zone.maxY+.5},camera,w,h)
   const width=b.x-a.x,height=b.y-a.y
@@ -158,21 +158,6 @@ function drawLandingZone(ctx:CanvasRenderingContext2D,camera:BlackGoldCamera,w:n
     ctx.fillRect(p.x,p.y,q.x-p.x,q.y-p.y)
     ctx.strokeRect(p.x,p.y,q.x-p.x,q.y-p.y)
   }
-  if(showLabels){
-    const label=own?`OUR LANDING · ${BLACK_GOLD_LANDING_SLOTS} PLOTS`:'ENEMY LANDING'
-    const p=projectBlackGold({x:(zone.minX+zone.maxX)/2,y:zone.minY-1.5},camera,w,h)
-    ctx.font='700 10px Inter, system-ui, sans-serif'
-    const labelWidth=ctx.measureText(label).width+12
-    ctx.fillStyle='rgba(8,12,18,.88)'
-    ctx.strokeStyle=own?teamColor:'#d45757'
-    ctx.lineWidth=1
-    ctx.beginPath()
-    ctx.roundRect(p.x-labelWidth/2,p.y-9,labelWidth,18,5)
-    ctx.fill();ctx.stroke()
-    ctx.fillStyle=own?teamColor:'#e4a0a0'
-    ctx.textAlign='center';ctx.textBaseline='middle'
-    ctx.fillText(label,p.x,p.y)
-  }
   ctx.restore()
 }
 
@@ -186,8 +171,8 @@ export function renderBlackGoldMap(ctx:CanvasRenderingContext2D,w:number,h:numbe
   const showLabels=camera.zoom>=.13||Boolean(options.exportMode)
   const showCoordinates=!options.hideCoordinates&&(camera.zoom>=.38||Boolean(options.exportMode))
   if(!options.hideLandingZones){
-    drawLandingZone(ctx,camera,w,h,ownBase,true,options.teamColor,showLabels)
-    drawLandingZone(ctx,camera,w,h,ownBase==='south-west'?'north-east':'south-west',false,options.teamColor,showLabels)
+    drawLandingZone(ctx,camera,w,h,ownBase,true,options.teamColor)
+    drawLandingZone(ctx,camera,w,h,ownBase==='south-west'?'north-east':'south-west',false,options.teamColor)
   }
   const corners=[unprojectBlackGold(0,0,camera,w,h),unprojectBlackGold(w,h,camera,w,h)],minX=Math.max(0,Math.floor(Math.min(corners[0].x,corners[1].x))),maxX=Math.min(BGB_GRID_SIZE,Math.ceil(Math.max(corners[0].x,corners[1].x))),minY=Math.max(0,Math.floor(Math.min(corners[0].y,corners[1].y))),maxY=Math.min(BGB_GRID_SIZE,Math.ceil(Math.max(corners[0].y,corners[1].y)))
   if(!options.hideGrid){const step=camera.zoom>=.45?1:camera.zoom>=.2?5:10;ctx.strokeStyle='rgba(236,218,177,.09)';ctx.lineWidth=1

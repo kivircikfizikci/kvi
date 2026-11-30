@@ -1,0 +1,31 @@
+.territory-map-key {
+  display: flex;
+  gap: 14px;
+  padding: 9px 16px;
+  border-bottom: 1px solid var(--line);
+  color: #9aa6b7;
+  font-size: .68rem;
+}
+
+.territory-map-key span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.territory-map-key i {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border: 1px solid #ffffffb8;
+}
+
+.territory-map-key .level-1 {
+  border-radius: 50%;
+  background: #7dbb72;
+}
+
+.territory-map-key .level-2 {
+  background: #e2a958;
+  transform: rotate(45deg);
+}

@@ -11,6 +11,7 @@ import { useHivePlanner } from './useHivePlanner'
 import { HivePanel } from './HivePanel'
 import { adjustHiveArea, boundsBetween, chamberBounds, hiveAreaHandle, hiveSettingsError, type HiveAreaChange, type HiveAreaHandle } from './hiveLayout'
 import './battle-map.css'
+import './territory-map.css'
 import './hive-planner.css'
 
 const defaultCamera: Camera = { x: 501.5, y: 499.5, zoom: .075 }
@@ -262,7 +263,7 @@ function GameMap({ hiveMode, canEdit }: { hiveMode: boolean; canEdit: boolean })
 
   function fitMap() {
     setCamera(hiveMode ? fitHive(bounds, size.width, size.height) :
-      towers.length ? exportCamera(towers, size.width, size.height) : defaultCamera)
+      exportCamera(towers, size.width, size.height))
   }
 
   function exportPng() {
@@ -292,6 +293,7 @@ function GameMap({ hiveMode, canEdit }: { hiveMode: boolean; canEdit: boolean })
     <aside className="map-sidebar">
       <header><h2>Game Map</h2><span>Last captured alliance positions</span></header>
       <div className="shield-zone-key"><i />Gray zone · Shields unavailable</div>
+      <div className="territory-map-key"><span><i className="level-1" />Level 1 · Village</span><span><i className="level-2" />Level 2 · Town</span></div>
       <section className="tower-list">
         <h3>Alliance members <span>{towers.length}</span></h3>
         {towers.map(tower => <button key={tower.id} type="button"
@@ -313,7 +315,7 @@ function GameMap({ hiveMode, canEdit }: { hiveMode: boolean; canEdit: boolean })
         <div>
           <Button variant="secondary" aria-label="Zoom in" onClick={() => setCamera(current => ({ ...current, zoom: clampZoom(current.zoom * 1.25) }))}><ZoomIn /></Button>
           <Button variant="secondary" aria-label="Zoom out" onClick={() => setCamera(current => ({ ...current, zoom: clampZoom(current.zoom / 1.25) }))}><ZoomOut /></Button>
-          <Button variant="secondary" aria-label={hiveMode ? 'Fit hive area' : 'Fit alliance positions'} onClick={fitMap}><Crosshair />Fit map</Button>
+          <Button variant="secondary" aria-label={hiveMode ? 'Fit hive area' : 'Fit territory map'} onClick={fitMap}><Crosshair />Fit map</Button>
           {hiveMode && <Button variant="secondary" aria-label="Show power on map" aria-pressed={showPower}
             className="hive-power-toggle" onClick={() => setShowPower(value => !value)}><Zap />Power</Button>}
         </div>

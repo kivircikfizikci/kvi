@@ -8,6 +8,26 @@ export const TILE_HEIGHT = 40
 export interface MapPoint { x: number; y: number }
 export interface Camera { x: number; y: number; zoom: number }
 export interface FixedBuilding extends MapPoint { id: string; name: string; type: 'capital'|'turret'|'armory'; size: number }
+export interface TerritoryPoint extends MapPoint { id:string; name:string; level:1|2 }
+
+const territoryPoints=(level:1|2,name:string,points:Array<[number,number]>):TerritoryPoint[]=>{
+  const unique=new Map(points.map(([x,y])=>[`${x},${y}`,{id:`territory-${level}-${x}-${y}`,name,level,x,y}]))
+  return [...unique.values()]
+}
+
+export const LEVEL_1_TERRITORIES=territoryPoints(1,'Village#716',[
+  [35,933],[133,939],[263,945],[653,936],[750,962],[894,960],[953,917],[953,917],
+  [849,726],[961,655],[949,526],[942,397],[953,269],[843,206],[743,219],[929,164],
+  [952,62],[847,29],[712,32],[581,37],[597,107],[475,134],[456,34],[343,38],
+  [245,86],[210,23],[65,37],[37,190],[130,200],[31,367],[118,368],[39,483],
+  [39,483],[33,641],[113,743],[254,736],[63,818],[302,831],[496,815],
+])
+export const LEVEL_2_TERRITORIES=territoryPoints(2,'Town#716',[
+  [194,836],[152,657],[386,926],[407,778],[596,875],[729,775],[775,885],[861,842],
+  [861,842],[827,380],[853,294],[829,100],[726,132],[637,219],[368,127],[236,188],
+  [126,104],[237,304],[107,295],[138,477],
+])
+export const TERRITORIES=[...LEVEL_1_TERRITORIES,...LEVEL_2_TERRITORIES]
 
 export const CAPITAL:FixedBuilding={id:'capital',name:'Capital',type:'capital',x:496,y:494,size:15}
 export const TURRETS:FixedBuilding[]=[
@@ -70,7 +90,7 @@ export function validateTowerPosition(x:number,y:number,towers:MapTower[],ignore
 }
 
 export function exportCamera(points:MapPoint[],width:number,height:number):Camera{
-  const all=[...FIXED_BUILDINGS,...points]
+  const all=[...FIXED_BUILDINGS,...TERRITORIES,...points]
   const projected=all.map(p=>({u:p.x*TILE_WIDTH,v:-p.y*TILE_HEIGHT}))
   const minU=Math.min(...projected.map(p=>p.u)),maxU=Math.max(...projected.map(p=>p.u)),minV=Math.min(...projected.map(p=>p.v)),maxV=Math.max(...projected.map(p=>p.v))
   const zoom=Math.max(.008,Math.min(1,(width-180)/Math.max(1,maxU-minU),(height-180)/Math.max(1,maxV-minV)))

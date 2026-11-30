@@ -1,5 +1,10 @@
 export const siteUpdates = [
   {
+    date: "2026-12-01",
+    title: "Game Map territory points",
+    summary: "Game Map now includes the measured Level 1 Village and Level 2 Town locations for State 716.",
+  },
+  {
     date: "2026-11-30",
     title: "Measured Black Gold Battlefield",
     summary: "Black Gold now uses the live 450–549 battlefield coordinates, measured objectives, 36-plot base landing zones, and a remaining-time countdown.",
