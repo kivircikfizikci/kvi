@@ -2,7 +2,7 @@ import type { BlackGoldParticipant } from '../../types'
 
 /** The battlefield is a 100 × 100 tile window inside the game map: X 450-549, Y 450-549. */
 export const BGB_GRID_SIZE = 100
-export const BGB_MAP_VERSION = 2
+export const BGB_MAP_VERSION = 3
 export const BGB_GAME_ORIGIN = { x: 450, y: 549 }
 export const BGB_TILE_SIZE = 24
 export const BGB_PARTICIPANT_SIZE = 3
@@ -49,23 +49,23 @@ export const BLACK_GOLD_LANDING_PITCH = 3
 
 /** First teleport areas beside each base: 6 × 6 shelter plots (36 buildings). */
 export const BLACK_GOLD_LANDING_ZONES: Record<BlackGoldBaseSide, BlackGoldRect> = {
-  'south-west': { minX: 4, maxX: 21, minY: 77, maxY: 94 },
-  'north-east': { minX: 78, maxX: 95, minY: 5, maxY: 22 },
+  'south-west': { minX: 0, maxX: 17, minY: 82, maxY: 99 },
+  'north-east': { minX: 82, maxX: 99, minY: 0, maxY: 17 },
 }
 
 export function landingSlots(side: BlackGoldBaseSide): BlackGoldPoint[] {
-  const base = BLACK_GOLD_BASES[side]
   const slots: BlackGoldPoint[] = []
   for (let row = 0; row < BLACK_GOLD_LANDING_ROWS; row += 1) {
     for (let column = 0; column < BLACK_GOLD_LANDING_COLUMNS; column += 1) {
       slots.push({
-        x: side === 'south-west' ? 5 + column * BLACK_GOLD_LANDING_PITCH : 94 - column * BLACK_GOLD_LANDING_PITCH,
-        y: side === 'south-west' ? 93 - row * BLACK_GOLD_LANDING_PITCH : 6 + row * BLACK_GOLD_LANDING_PITCH,
+        x: side === 'south-west' ? 1 + column * BLACK_GOLD_LANDING_PITCH : 98 - column * BLACK_GOLD_LANDING_PITCH,
+        y: side === 'south-west' ? 98 - row * BLACK_GOLD_LANDING_PITCH : 1 + row * BLACK_GOLD_LANDING_PITCH,
       })
     }
   }
   return slots.sort((a, b) => {
-    const distance = (point: BlackGoldPoint) => (point.x - base.x) ** 2 + (point.y - base.y) ** 2
+    const center = (BGB_GRID_SIZE - 1) / 2
+    const distance = (point: BlackGoldPoint) => (point.x - center) ** 2 + (point.y - center) ** 2
     return distance(a) - distance(b) || a.y - b.y || a.x - b.x
   })
 }
@@ -113,7 +113,8 @@ export function participantAtScreenPoint(participants:BlackGoldParticipant[],sx:
 export function validateBlackGoldPosition(x:number,y:number,participants:BlackGoldParticipant[],ignoreId?:string):string|null{
   if(!Number.isInteger(x)||!Number.isInteger(y)||x<1||x>BGB_GRID_SIZE-2||y<1||y>BGB_GRID_SIZE-2)return`Shelter center must stay between 1 and ${BGB_GRID_SIZE-2}.`
   const area=footprint(x,y,BGB_PARTICIPANT_SIZE)
-  for(const objective of BLACK_GOLD_OBJECTIVES)if(overlaps(area,footprint(objective.x,objective.y,BGB_OBJECTIVE_SIZE)))return`This plot overlaps ${objective.name}.`
+  // The base marker identifies the corner landing area; it is not a shelter-blocking objective.
+  for(const objective of BLACK_GOLD_OBJECTIVES)if(objective.type!=='base'&&overlaps(area,footprint(objective.x,objective.y,BGB_OBJECTIVE_SIZE)))return`This plot overlaps ${objective.name}.`
   for(const participant of participants)if(participant.id!==ignoreId&&participant.x!==undefined&&participant.y!==undefined&&overlaps(area,footprint(participant.x,participant.y,BGB_PARTICIPANT_SIZE)))return`This plot overlaps ${participant.name}.`
   return null
 }

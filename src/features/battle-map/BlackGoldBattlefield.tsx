@@ -434,6 +434,7 @@ export function BlackGoldBattlefield({ canEdit = true }: { canEdit?: boolean }) 
         objectiveGroupScale: 2,
         hideGrid: true,
         hideFieldTint: true,
+        hideLandingZones: true,
         hideCoordinates: true,
         hideStatus: true,
       })
@@ -578,7 +579,7 @@ export function BlackGoldBattlefield({ canEdit = true }: { canEdit?: boolean }) 
           <strong>{minute === 0 ? 'Start' : `${clock.remainingLabel} remaining`} · {phase.name}</strong>
           <small>{clock.start ? `Event starts ${clock.start}` : 'Set an event start time'} · +{clock.elapsedLabel} after start{clock.current ? ` · ${clock.current}` : ''}</small>
         </div>
-        <input type="range" min="0" max={timing.end} step="1" value={clock.remaining} aria-label="Remaining match time" aria-valuetext={`${clock.remainingLabel} remaining · ${clock.elapsedLabel} after start · ${phase.name}`} onChange={event => selectMinute(timing.end - Number(event.target.value))} />
+        <input type="range" min="0" max={timing.end} step="1" value={minute} aria-label="Match timeline" aria-valuetext={`${clock.remainingLabel} remaining · ${clock.elapsedLabel} after start · ${phase.name}`} onChange={event => selectMinute(Number(event.target.value))} />
         <div className="bgb-phases">
           {phases.map(item => <button key={item.index} type="button" aria-pressed={phase.index === item.index} onClick={() => selectMinute(item.minute)}><b>{item.minute === 0 ? 'START' : `${remainingAt(item.minute)} LEFT`}</b>{item.name}<small>+{formatBgbMinute(item.minute)} from start</small></button>)}
         </div>

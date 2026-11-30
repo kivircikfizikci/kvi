@@ -46,9 +46,9 @@ describe("Black Gold opening and timeline", () => {
   });
 
   it("preserves locked opening positions inside the landing zone", () => {
-    const participants = members.map(item => item.id === "0" ? { ...item, x: 20, y: 78, positionLocked: true } : item);
+    const participants = members.map(item => item.id === "0" ? { ...item, x: 16, y: 83, positionLocked: true } : item);
     const plan = generateBlackGoldOpening({ ...createPlan(), participants }, item => 1000 - Number(item.id));
-    expect(plan.participants[0]).toMatchObject({ x: 20, y: 78, positionLocked: true });
+    expect(plan.participants[0]).toMatchObject({ x: 16, y: 83, positionLocked: true });
   });
 
   it("replaces one slot without changing its previous assignments or other players", () => {

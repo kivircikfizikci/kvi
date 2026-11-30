@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { BlackGoldParticipant } from '../../types'
 import {
-  BGB_GRID_SIZE, BLACK_GOLD_LANDING_SLOTS, BLACK_GOLD_OBJECTIVES, blackGoldExportCamera,
+  BGB_GRID_SIZE, BLACK_GOLD_LANDING_SLOTS, BLACK_GOLD_LANDING_ZONES, BLACK_GOLD_OBJECTIVES, blackGoldExportCamera,
   blackGoldRosterLimitError, fromGamePoint, landingSlots, landingZoneContains, projectBlackGold,
   toGamePoint, unprojectBlackGold, validateBlackGoldPosition, type BlackGoldBaseSide,
 } from './blackGoldGeometry'
@@ -47,6 +47,8 @@ describe('Black Gold battlefield geometry',()=>{
   it('fits the full battlefield for export',()=>{expect(blackGoldExportCamera(1800,1200).zoom).toBeGreaterThan(.2)})
   it('enforces 20 active and 10 reserve slots',()=>{const active=Array.from({length:20},(_,index)=>participant({id:`a${index}`})),reserves=Array.from({length:10},(_,index)=>participant({id:`r${index}`,role:'reserve'}));expect(blackGoldRosterLimitError('active',active)).toContain('20');expect(blackGoldRosterLimitError('reserve',reserves)).toContain('10');expect(blackGoldRosterLimitError('active',active.slice(0,19))).toBeNull()})
   it('gives each base a 6 by 6 landing zone with 36 legal plots',()=>{
+    expect(BLACK_GOLD_LANDING_ZONES['south-west']).toEqual({minX:0,maxX:17,minY:82,maxY:99})
+    expect(BLACK_GOLD_LANDING_ZONES['north-east']).toEqual({minX:82,maxX:99,minY:0,maxY:17})
     for(const side of ['south-west','north-east'] as BlackGoldBaseSide[]){
       const slots=landingSlots(side)
       expect(slots).toHaveLength(BLACK_GOLD_LANDING_SLOTS)
@@ -56,5 +58,9 @@ describe('Black Gold battlefield geometry',()=>{
         expect(validateBlackGoldPosition(slot.x,slot.y,[])).toBeNull()
       }
     }
+    expect(landingSlots('south-west')).toContainEqual({x:1,y:98})
+    expect(landingSlots('south-west')).toContainEqual({x:16,y:83})
+    expect(landingSlots('north-east')).toContainEqual({x:98,y:1})
+    expect(landingSlots('north-east')).toContainEqual({x:83,y:16})
   })
 })
