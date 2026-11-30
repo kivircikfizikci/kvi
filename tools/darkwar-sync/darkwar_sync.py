@@ -9,6 +9,7 @@ import ipaddress
 import json
 import os
 from pathlib import Path
+import re
 import secrets
 import shutil
 import socket
@@ -29,7 +30,8 @@ import zstandard as zstd
 
 GAME_PORT = 8816
 KEY_MASK = b"apszstdmask2026!"
-MASKED_KEY_DATA_INDEX = 39776
+MASKED_KEY_DATA_INDEX = 39840
+MASKED_KEY_DATA_INDEX_HINTS = (39840, 39776)
 ZSTD_MAGIC = bytes.fromhex("28b52ffd")
 ALLOWED_ORIGINS = {"https://kivircikfizikci.github.io", "http://localhost:5173", "http://127.0.0.1:5173"}
 STATE_DIRECTORY = Path(os.environ.get("LOCALAPPDATA", tempfile.gettempdir())) / "KVIPlannerSync"
@@ -93,18 +95,82 @@ def locate_game_files() -> tuple[Path, Path]:
     return assembly, metadata
 
 
-def codec_key() -> bytes:
+def _codec_key_at(metadata: bytes, data_offset: int, index: int) -> bytes | None:
+    masked = metadata[data_offset + index:data_offset + index + 32]
+    if len(masked) != 32:
+        return None
+    material = bytes(value ^ KEY_MASK[position % len(KEY_MASK)] for position, value in enumerate(masked))
+    return hashlib.sha256(base64.b64encode(material)).digest()
+
+
+def _masked_key_indexes(metadata: bytes, data_offset: int) -> list[int]:
+    data = metadata[data_offset:]
+    indexes: list[int] = []
+    seen: set[int] = set()
+
+    def add(index: int):
+        if 0 <= index <= len(data) - 32 and index not in seen:
+            seen.add(index)
+            indexes.append(index)
+
+    for index in MASKED_KEY_DATA_INDEX_HINTS:
+        add(index)
+    # The codec key is stored as an unmasked-looking block followed by zero padding.
+    for match in re.finditer(rb"\x00" * 8, data):
+        index = match.start() - 32
+        if index >= 0 and data[index:index + 32].count(b"\x00") <= 2:
+            add(index)
+    indexes.sort(key=lambda index: min(abs(index - hint) for hint in MASKED_KEY_DATA_INDEX_HINTS))
+    return indexes
+
+
+def _key_matches_frames(key: bytes, frames: list[bytes]) -> bool:
+    required = min(2, len(frames))
+    matched = 0
+    for frame in frames:
+        try:
+            decoded = decode_frame(frame, key)
+        except Exception:
+            continue
+        if not decoded:
+            continue
+        valid = decoded.startswith(b"\x12\x00\x03\x00\x01p")
+        if not valid:
+            try:
+                parse_sfs(decoded)
+                valid = True
+            except Exception:
+                pass
+        if valid:
+            matched += 1
+            if matched >= required:
+                return True
+    return False
+
+
+def codec_key(sample_frames: list[bytes] | None = None) -> bytes:
     _assembly, metadata_path = locate_game_files()
     metadata = metadata_path.read_bytes()
     if len(metadata) < 80:
         raise SyncError("Dark War metadata is incomplete.")
     default_data_offset = struct.unpack_from("<I", metadata, 72)[0]
-    start = default_data_offset + MASKED_KEY_DATA_INDEX
-    masked = metadata[start:start + 32]
-    if len(masked) != 32:
-        raise SyncError("This Dark War version is not supported by the sync helper yet.")
-    material = bytes(value ^ KEY_MASK[index % len(KEY_MASK)] for index, value in enumerate(masked))
-    return hashlib.sha256(base64.b64encode(material)).digest()
+    if not sample_frames:
+        for index in MASKED_KEY_DATA_INDEX_HINTS:
+            key = _codec_key_at(metadata, default_data_offset, index)
+            if key is not None:
+                return key
+    fallback = None
+    for index in _masked_key_indexes(metadata, default_data_offset):
+        key = _codec_key_at(metadata, default_data_offset, index)
+        if key is None:
+            continue
+        if fallback is None:
+            fallback = key
+        if not sample_frames or _key_matches_frames(key, sample_frames):
+            return key
+    if fallback is not None:
+        return fallback
+    raise SyncError("This Dark War version is not supported by the sync helper yet.")
 
 
 def locate_tshark() -> Path:
@@ -361,6 +427,43 @@ def reassembled_directional_streams(pcap: Path):
     return streams
 
 
+def chained_server_frames(stream: bytes, limit: int | None = None):
+    offset = 0
+    while offset + 3 <= len(stream) and stream[offset] in (0x80, 0xA0):
+        length = int.from_bytes(stream[offset + 1:offset + 3], "big")
+        if length == 0 or offset + 3 + length > len(stream):
+            return
+        if stream[offset] == 0xA0 and length >= 12:
+            yield stream[offset + 3:offset + 3 + length]
+            if limit is not None:
+                limit -= 1
+                if limit <= 0:
+                    return
+        offset += 3 + length
+
+
+def sample_server_frames(streams: list[bytes], limit: int = 8) -> list[bytes]:
+    frames: list[bytes] = []
+    for stream in streams:
+        frames.extend(chained_server_frames(stream, 64))
+    if not frames:
+        # Streams that start mid-frame still contain complete frames; only accept
+        # candidates followed by another frame marker to avoid false 0xA0 bytes.
+        for stream in streams:
+            for index in range(len(stream) - 3):
+                if stream[index] != 0xA0:
+                    continue
+                length = int.from_bytes(stream[index + 1:index + 3], "big")
+                end = index + 3 + length
+                if length < 12 or end > len(stream):
+                    continue
+                if end == len(stream) or stream[end] in (0x80, 0xA0):
+                    frames.append(stream[index + 3:end])
+                    break
+    frames.sort(key=len)
+    return frames[:limit]
+
+
 def decode_frame(payload: bytes, key: bytes) -> bytes:
     transformed, nonce = bytearray(payload), payload[:8]
     aes, prefix_size = AES.new(key, AES.MODE_ECB), min(128, len(payload) - 8)
@@ -390,8 +493,9 @@ def find_rank_list(value):
 
 
 def extract_roster(pcap: Path) -> list[dict]:
-    key = codec_key()
-    for stream in reassembled_server_streams(pcap):
+    streams = reassembled_server_streams(pcap)
+    key = codec_key(sample_server_frames(streams))
+    for stream in streams:
         for index, marker in enumerate(stream):
             if marker != 0xA0 or index + 3 > len(stream):
                 continue
@@ -518,8 +622,9 @@ def extract_game_data(pcap: Path, allow_partial: bool = False, analysis_archive:
     decoded_messages = []
     decoded_requests = 0
     decoded_responses = 0
-    key = codec_key()
-    for stream_key, stream in reassembled_directional_streams(pcap):
+    streams = reassembled_directional_streams(pcap)
+    key = codec_key(sample_server_frames([stream for stream_key, stream in streams if stream_key[2] == GAME_PORT]))
+    for stream_key, stream in streams:
         if stream_key[2] != GAME_PORT:
             for index, marker in enumerate(stream):
                 if marker != 0x80 or index + 3 > len(stream):

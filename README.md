@@ -32,6 +32,10 @@ npm run build
 
 Push the project to a GitHub repository using `main` as the default branch, then set **Settings → Pages → Source** to **GitHub Actions**. The included workflow tests, builds, and deploys the app automatically. Vite uses relative asset paths, so project Pages URLs work without a repository-specific base path.
 
+## Windows helper
+
+`KVI-DarkWar-Sync.exe` passively captures Dark War's network traffic, decodes the ranking responses, and writes `KVI-Game-Data-*.json` to `Desktop\KVI Dark War Sync` for import from **Alliance → Game data**. It does not use OCR or screenshots, and it does not click, inject, or modify the game. See [`tools/darkwar-sync/README.md`](tools/darkwar-sync/README.md) for usage and build instructions.
+
 ## Data safety
 
 Keep original game-data JSON captures so they can be imported again from **Alliance → Game data**. These files contain capture data. Back up the shared cloud workspace separately to preserve plans, notes, and map assignments.

@@ -3,6 +3,9 @@ tools/darkwar-sync/.venv/
 __pycache__/
 *.pyc
 dist/
+build/
+*.spec
+!tools/darkwar-sync/KVI-DarkWar-Sync.spec
 *.local
 .DS_Store
 coverage/

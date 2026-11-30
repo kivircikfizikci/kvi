@@ -1,6 +1,6 @@
 # KVI Dark War Sync
 
-This optional Windows helper passively reads visible Dark War game responses for KVI Planner. It does not write to or modify the game.
+This optional Windows helper passively reads Dark War game responses for KVI Planner. It captures the game's network traffic and decodes the ranking responses; it does not use OCR, take screenshots, click, or modify the game.
 
 ## Data collected
 
@@ -15,12 +15,12 @@ Country is stored for future use but is not currently displayed. Gender is game-
 1. Run **KVI-DarkWar-Sync.exe**. Windows requests administrator access for passive packet capture.
 2. Click **Start capture** in the helper window or in the planner Alliance tab and wait for **Listening for game data**.
 3. In Dark War, open the Alliance member list, State player kill ranking, State player power ranking and State alliance power ranking. Wait a few seconds on each screen.
-4. Return to the planner and click **Finish & import**.
+4. Return to the helper or the planner and click **Finish & save JSON**.
 5. Review UID matches, then apply the update.
 
 Every capture writes `KVI-Game-Data-*.json` to `Desktop\KVI Dark War Sync`, even when one of the requested game screens was not captured. If the browser reports `Failed to fetch`, use **Load saved game data** and choose that JSON file. Partial files containing State data can also be imported without changing the Alliance roster.
 
-The helper also saves `KVI-Capture-*.pcapng` and `.etl` diagnostic captures. These files make it possible to inspect game-data format changes when a scan produces zero recognized rows; they are not uploaded automatically.
+The helper also saves `KVI-Capture-*.pcapng` and `.etl` diagnostic captures. These files make it possible to inspect game-data format changes when a capture produces zero recognized rows; they are not uploaded automatically.
 
 The JSON is the recommended source because it also includes the State snapshot used for update-to-update percentage changes.
 
@@ -33,3 +33,10 @@ has not been verified.
 decoded player-base details. Open a player's base or full profile to collect
 those individual responses. Game Map uses the Alliance roster to select which
 captured positions to display.
+
+## Build the EXE
+
+Run `Build-DarkWarSync.ps1` from this folder. It installs the pinned build
+requirements into `.venv`, builds `dist\KVI-DarkWar-Sync.exe`, and copies the
+EXE and `kvi-darkwar-sync.zip` to `public\downloads`. The packaged helper keeps
+the administrator manifest because `pktmon` requires it for packet capture.
