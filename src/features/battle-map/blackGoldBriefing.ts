@@ -223,8 +223,8 @@ function tacticalSchematic(ctx: CanvasRenderingContext2D, data: BlackGoldBriefin
   ctx.strokeStyle = '#ffe26d'
   ctx.lineWidth = 5
   ctx.stroke()
-  text(ctx, 'ALLOY FACTORY', center.x, center.y - 33, 184, 22, '#1b0d04', 950, 'center')
-  text(ctx, 'GOLD BALL', center.x, center.y + 1, 170, 18, '#fff7cf', 950, 'center')
+  text(ctx, 'RARE EARTH', center.x, center.y - 33, 184, 22, '#1b0d04', 950, 'center')
+  text(ctx, 'FACTORY', center.x, center.y + 1, 170, 18, '#fff7cf', 950, 'center')
   text(ctx, 'CENTER CREW', center.x, center.y + 36, 150, 15, '#331605', 900, 'center')
   ctx.restore()
   ctx.restore()
@@ -304,7 +304,7 @@ function renderBattle(ctx: CanvasRenderingContext2D, data: BlackGoldBriefingData
 
   panel(ctx, 382, 1112, 500, 230, '#66d995')
   text(ctx, 'KEY RULES', 632, 1148, 450, 27, '#fff', 950, 'center')
-  ;['Hold assigned objectives.', 'Call for help in alliance chat.', 'Escort the carrier to HQ.', 'Follow leadership calls.'].forEach((rule, index) => {
+  ;['Hold assigned objectives.', 'Call for help in alliance chat.', 'Protect your 6 × 6 landing zone.', 'Follow leadership calls.'].forEach((rule, index) => {
     text(ctx, '✓', 414, 1192 + index * 36, 30, 22, '#66d995', 950)
     text(ctx, rule, 448, 1192 + index * 36, 400, 17, '#fff', 750)
   })
@@ -312,7 +312,7 @@ function renderBattle(ctx: CanvasRenderingContext2D, data: BlackGoldBriefingData
   panel(ctx, 906, 1112, 506, 230, '#9d68f5')
   text(ctx, 'GROUP LOGIC', 1159, 1148, 450, 27, '#fff', 950, 'center')
   text(ctx, 'Groups A–F hold their assigned refinery.', 934, 1194, 450, 17, '#fff', 750)
-  text(ctx, 'Center crew rotates for both Gold Balls.', 934, 1230, 450, 17, '#fff', 750)
+  text(ctx, 'Center crew takes the Rare Earth Factory.', 934, 1230, 450, 17, '#fff', 750)
   text(ctx, 'Building crew captures on unlock.', 934, 1266, 450, 17, '#fff', 750)
   text(ctx, 'Reserves inherit the replaced player slot.', 934, 1302, 450, 17, '#fff', 750)
 

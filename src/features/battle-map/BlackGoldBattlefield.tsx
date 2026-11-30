@@ -7,30 +7,46 @@ import { usePlannerStore } from '../../store/usePlannerStore'
 import type { BlackGoldParticipant, BlackGoldParticipantRole, BlackGoldTeam, BlackGoldTeamId } from '../../types'
 import { formatPower, now, uid } from '../../utils/format'
 import {
-  BGB_ACTIVE_LIMIT, BGB_GRID_SIZE, BGB_RESERVE_LIMIT, BGB_TILE_SIZE, blackGoldExportCamera,
-  blackGoldRosterLimitError, clampBlackGoldCoordinate, participantAtScreenPoint, type BlackGoldCamera,
-  type BlackGoldPoint, unprojectBlackGold, validateBlackGoldPosition,
+  BGB_ACTIVE_LIMIT, BGB_GRID_SIZE, BGB_MAP_VERSION, BGB_RESERVE_LIMIT, BGB_TILE_SIZE, blackGoldExportCamera,
+  blackGoldRosterLimitError, clampBlackGoldCoordinate, formatBlackGoldGamePoint, participantAtScreenPoint,
+  type BlackGoldCamera, type BlackGoldPoint, unprojectBlackGold, validateBlackGoldPosition,
 } from './blackGoldGeometry'
 import { renderBlackGoldMap } from './blackGoldRenderer'
 import { renderBlackGoldBriefing, type BlackGoldBriefingData, type BlackGoldBriefingStyle } from './blackGoldBriefing'
 import { blackGoldRosterIndex } from './blackGoldRoster'
 import { useMapPinch, zoomMapBetween } from './useMapPinch'
 import {
-  BGB_DEFAULT_TIMING, bgbPhases, blackGoldPlanAt, formatBgbMinute,
+  bgbClock, bgbPhases, blackGoldPlanAt, formatBgbMinute, normalizeBgbTiming,
   blackGoldObjectiveName, blackGoldTacticalGroups, generateBlackGoldOpening, replaceBlackGoldPlayer, reserveOptions, validateBgbTiming,
 } from './blackGoldStrategy'
 import './black-gold.css'
 import './black-gold-timeline.css'
 
 const SIDE_COLORS = { red: '#f07370', blue: '#38bdf8' }
-const initialCamera: BlackGoldCamera = { x: 74, y: 74, zoom: .18 }
+const initialCamera: BlackGoldCamera = { x: 49.5, y: 49.5, zoom: .32 }
 const clampCenter = (value: number) => Math.max(0, Math.min(BGB_GRID_SIZE - 1, value))
 const clampZoom = (value: number) => Math.max(.025, Math.min(1.2, value))
 const zoomLimits = { tileX: BGB_TILE_SIZE, tileY: BGB_TILE_SIZE, clampCenter, clampZoom }
 const createTeams = (): BlackGoldTeam[] => [
-  { id: 'team-a', name: 'Team A', eventTime: '', participants: [], updatedAt: now() },
-  { id: 'team-b', name: 'Team B', eventTime: '', participants: [], updatedAt: now() },
+  { id: 'team-a', name: 'Team A', eventTime: '', participants: [], side: 'blue', ownBase: 'south-west', mapVersion: BGB_MAP_VERSION, updatedAt: now() },
+  { id: 'team-b', name: 'Team B', eventTime: '', participants: [], side: 'blue', ownBase: 'south-west', mapVersion: BGB_MAP_VERSION, updatedAt: now() },
 ]
+
+function migrateTeam(record: BlackGoldTeam, fallback: BlackGoldTeam): BlackGoldTeam {
+  if (record.mapVersion === BGB_MAP_VERSION) return { ...fallback, ...record }
+  return {
+    ...fallback,
+    ...record,
+    mapVersion: BGB_MAP_VERSION,
+    side: 'blue',
+    ownBase: 'south-west',
+    // Old 149 × 149 positions and objectives are not valid on the measured 100 × 100 map.
+    // Keep every starter/reserve, but require a fresh opening-plan generation.
+    participants: record.participants.map(({ x: _x, y: _y, positionLocked: _locked, ...participant }) => participant),
+    strategy: undefined,
+    substitutions: undefined,
+  }
+}
 
 type Mode = 'view' | 'move' | 'place'
 type Drag = {
@@ -69,7 +85,8 @@ export function BlackGoldBattlefield({ canEdit = true }: { canEdit?: boolean }) 
   const players = usePlannerStore(state => state.players)
   const roster = useMemo(() => blackGoldRosterIndex(players), [players])
   const team = teams.find(item => item.id === activeTeamId)!
-  const side = team.side ?? 'red'
+  const side = team.side ?? 'blue'
+  const ownBase = team.ownBase ?? 'south-west'
   const teamColor = SIDE_COLORS[side]
   const otherTeam = teams.find(item => item.id !== activeTeamId)!
   const teamIds = roster.assignedKeys(team.participants)
@@ -98,9 +115,11 @@ export function BlackGoldBattlefield({ canEdit = true }: { canEdit?: boolean }) 
     group.members.map(member => [member.row.slot.id, group] as const),
   )), [tacticalGroups])
   const selected = plan.find(row => row.slot.id === selectedId)
-  const timing = team.timing ?? BGB_DEFAULT_TIMING
+  const timing = normalizeBgbTiming(team.timing)
   const phases = bgbPhases(timing)
   const phase = [...phases].reverse().find(item => item.minute <= minute) ?? phases[0]
+  const clock = bgbClock(team.eventTime, minute, timing.end)
+  const remainingAt = (value: number) => formatBgbMinute(Math.max(0, timing.end - value))
   const markers = useMemo(() => plan.map(row => ({
     ...row.slot,
     x: preview?.id === row.slot.id ? preview.point.x : row.point?.x,
@@ -129,15 +148,16 @@ export function BlackGoldBattlefield({ canEdit = true }: { canEdit?: boolean }) 
       }
     }),
     reserves: reserves.map(nameOf),
-    phases: phases.map(item => ({ time: formatBgbMinute(item.minute), name: item.name, instruction: item.instruction })),
+    phases: phases.map(item => ({ time: item.minute === 0 ? 'START' : `${remainingAt(item.minute)} LEFT`, name: item.name, instruction: item.instruction })),
   }), [team.name, team.eventTime, tacticalGroups, teamColor, reserves, phases, roster])
 
   useEffect(() => {
     const subscription = liveQuery(() => db.blackGoldTeams.toArray()).subscribe({
       next(records) {
-        teamsRef.current = createTeams().map(item =>
-          pendingTeams.current.get(item.id) ?? records.find(record => record.id === item.id) ?? item,
-        )
+        teamsRef.current = createTeams().map(item => {
+          const saved = pendingTeams.current.get(item.id) ?? records.find(record => record.id === item.id)
+          return saved ? migrateTeam(saved, item) : item
+        })
         setTeams(teamsRef.current)
         setLoaded(true)
       },
@@ -170,9 +190,9 @@ export function BlackGoldBattlefield({ canEdit = true }: { canEdit?: boolean }) 
       ...row.route, color: row.slot.color || teamColor, highlighted: row.slot.id === selectedId,
     }] : [])
     renderBlackGoldMap(ctx, size.width, size.height, camera, markers, {
-      selectedId, teamColor, teamName: team.name, routes: arrows, objectiveScale: 1.75,
+      selectedId, teamColor, teamName: team.name, routes: arrows, objectiveScale: 1.75, ownBase,
     })
-  }, [size, camera, markers, selectedId, teamColor, team.name, plan])
+  }, [size, camera, markers, selectedId, teamColor, team.name, plan, ownBase])
 
   useEffect(() => {
     if (!briefingOpen || !briefingCanvasRef.current) return
@@ -198,7 +218,7 @@ export function BlackGoldBattlefield({ canEdit = true }: { canEdit?: boolean }) 
     if (!canEdit || !loaded) return
     try {
       const current = teamsRef.current.find(item => item.id === activeTeamId)!
-      const updated = { ...update(current), updatedAt: now() }
+      const updated = { ...update(current), mapVersion: BGB_MAP_VERSION, updatedAt: now() }
       pendingTeams.current.set(updated.id, updated)
       teamsRef.current = teamsRef.current.map(item => item.id === activeTeamId ? updated : item)
       setTeams(teamsRef.current)
@@ -377,13 +397,13 @@ export function BlackGoldBattlefield({ canEdit = true }: { canEdit?: boolean }) 
     const ctx = canvas.getContext('2d')
     if (!ctx) return
     renderBlackGoldMap(ctx, canvas.width, canvas.height, blackGoldExportCamera(canvas.width, canvas.height), markers, {
-      exportMode: true, teamColor, teamName: team.name, routes,
+      exportMode: true, teamColor, teamName: team.name, routes, ownBase,
     })
     ctx.fillStyle = 'rgba(7,10,13,.94)'
     ctx.fillRect(0, 0, canvas.width, 70)
     ctx.fillStyle = '#f4f7fb'
     ctx.font = '700 24px Inter, system-ui'
-    ctx.fillText(`${team.name} · ${formatBgbMinute(minute)} · ${phase.name}`, 28, 44)
+    ctx.fillText(`${team.name} · ${formatBgbMinute(minute)} elapsed · ${clock.remainingLabel} left · ${phase.name}`, 28, 44)
     canvas.toBlob(blob => {
       if (!blob) return
       const url = URL.createObjectURL(blob)
@@ -407,13 +427,13 @@ export function BlackGoldBattlefield({ canEdit = true }: { canEdit?: boolean }) 
         exportMode: true,
         teamColor,
         teamName: team.name,
+        ownBase,
         objectiveGroups: Object.fromEntries(tacticalGroups.map(group => [group.id, group.label])),
         objectiveScale: 4 / .88,
         objectiveTitleScale: 2,
         objectiveGroupScale: 2,
         hideGrid: true,
         hideFieldTint: true,
-        hideTerritoryCorners: true,
         hideCoordinates: true,
         hideStatus: true,
       })
@@ -450,17 +470,13 @@ export function BlackGoldBattlefield({ canEdit = true }: { canEdit?: boolean }) 
         <div><Badge tone="blue">{plan.length}/{BGB_ACTIVE_LIMIT} active</Badge><Badge tone="muted">{reserves.length}/{BGB_RESERVE_LIMIT} reserves</Badge></div>
       </section>
       {canEdit && <section className="map-form bgb-opening">
-        <label>Starting side<NativeSelect value={side} disabled={!editableOpening} onChange={event => {
-          const next = event.target.value as 'red' | 'blue'
-          updateTeam(current => ({ ...current, side: next, strategy: undefined }))
-          selectMinute(0)
-        }}><option value="red">Red HQ · Southwest</option><option value="blue">Blue HQ · Northeast</option></NativeSelect></label>
+        <label>Battlefield bases<Input value="Our X:451 Y:451 · Enemy X:548 Y:548" disabled /></label>
         <Button disabled={!editableOpening || !plan.length || hasOverlap} onClick={generateOpening}>Generate Opening Plan</Button>
         <details className="bgb-timing-settings">
           <summary>Timing settings</summary>
           <div>{([
-            ['buildings', 'Buildings unlock'], ['firstBall', 'First Gold Ball'],
-            ['secondBall', 'Second Gold Ball'], ['end', 'Match end'],
+            ['objectives', 'Objectives unlock'], ['center', 'Rare Earth Factory'],
+            ['finalPush', 'Final push'], ['end', 'Match end'],
           ] as const).map(([key, label]) => <label key={key}>
             {label} (min)
             <Input key={timing[key]} type="number" min="1" max="90" defaultValue={timing[key]} disabled={!editableOpening} onBlur={event => {
@@ -513,7 +529,7 @@ export function BlackGoldBattlefield({ canEdit = true }: { canEdit?: boolean }) 
           }}>
             <i style={{ background: row.slot.color || teamColor }} />
             <span><strong>{nameOf(row.occupant)}{powerOf(row.occupant) != null ? ` (${formatPower(powerOf(row.occupant))})` : ''}</strong>
-              <small>{groupBySlot.get(row.slot.id) ? `${groupBySlot.get(row.slot.id)!.label} · ` : ''}{row.point ? `X:${row.point.x} · Y:${row.point.y}` : 'Not placed'}</small></span>
+              <small>{groupBySlot.get(row.slot.id) ? `${groupBySlot.get(row.slot.id)!.label} · ` : ''}{row.point ? formatBlackGoldGamePoint(row.point) : 'Not placed'}</small></span>
             <MapPin />
           </button>
           {editableOpening && <div className="bgb-row-actions">
@@ -559,18 +575,18 @@ export function BlackGoldBattlefield({ canEdit = true }: { canEdit?: boolean }) 
       </div>
       <section className="bgb-timeline" aria-label="Match timeline">
         <div className="bgb-timeline-head">
-          <strong>{formatBgbMinute(minute)} · {phase.name}</strong>
-          <small>Planned positions · elapsed match time</small>
+          <strong>{minute === 0 ? 'Start' : `${clock.remainingLabel} remaining`} · {phase.name}</strong>
+          <small>{clock.start ? `Event starts ${clock.start}` : 'Set an event start time'} · +{clock.elapsedLabel} after start{clock.current ? ` · ${clock.current}` : ''}</small>
         </div>
-        <input type="range" min="0" max={timing.end} step="1" value={minute} aria-label="Elapsed match minute" aria-valuetext={`${formatBgbMinute(minute)} · ${phase.name}`} onChange={event => selectMinute(Number(event.target.value))} />
+        <input type="range" min="0" max={timing.end} step="1" value={clock.remaining} aria-label="Remaining match time" aria-valuetext={`${clock.remainingLabel} remaining · ${clock.elapsedLabel} after start · ${phase.name}`} onChange={event => selectMinute(timing.end - Number(event.target.value))} />
         <div className="bgb-phases">
-          {phases.map(item => <button key={item.index} type="button" aria-pressed={phase.index === item.index} onClick={() => selectMinute(item.minute)}><b>{formatBgbMinute(item.minute)}</b>{item.name}</button>)}
+          {phases.map(item => <button key={item.index} type="button" aria-pressed={phase.index === item.index} onClick={() => selectMinute(item.minute)}><b>{item.minute === 0 ? 'START' : `${remainingAt(item.minute)} LEFT`}</b>{item.name}<small>+{formatBgbMinute(item.minute)} from start</small></button>)}
         </div>
         <p>{team.strategy?.length ? phase.instruction : 'Generate an opening plan to add positions and tasks to the timeline.'}</p>
       </section>
       {selected && <section className="bgb-selection" aria-label="Selected player assignment">
         <div><strong>{nameOf(selected.occupant)}</strong>
-          <small>{selected.point ? `X:${selected.point.x} · Y:${selected.point.y} · ` : ''}{selected.task}</small>
+          <small>{selected.point ? `${formatBlackGoldGamePoint(selected.point)} · ` : ''}{selected.task}</small>
         </div>
         <div className="bgb-selection-actions">
           {editableOpening && minute === 0 && selected.point && <>

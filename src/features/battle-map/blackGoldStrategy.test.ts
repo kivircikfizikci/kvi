@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { BlackGoldParticipant, BlackGoldTeam } from "../../types";
 import { validateBlackGoldPosition } from "./blackGoldGeometry";
-import { BGB_PHASES, bgbPhases, blackGoldPlanAt, blackGoldTacticalGroups, generateBlackGoldOpening, replaceBlackGoldPlayer, reserveOptions, validateBgbTiming } from "./blackGoldStrategy";
+import { BGB_PHASES, bgbClock, bgbPhases, blackGoldPlanAt, blackGoldTacticalGroups, generateBlackGoldOpening, replaceBlackGoldPlayer, reserveOptions, validateBgbTiming } from "./blackGoldStrategy";
 
 const members: BlackGoldParticipant[] = Array.from({ length: 22 }, (_, index) => ({
   id: String(index),
@@ -45,10 +45,10 @@ describe("Black Gold opening and timeline", () => {
     );
   });
 
-  it("preserves locked opening positions", () => {
-    const participants = members.map(item => item.id === "0" ? { ...item, x: 24, y: 40, positionLocked: true } : item);
+  it("preserves locked opening positions inside the landing zone", () => {
+    const participants = members.map(item => item.id === "0" ? { ...item, x: 20, y: 78, positionLocked: true } : item);
     const plan = generateBlackGoldOpening({ ...createPlan(), participants }, item => 1000 - Number(item.id));
-    expect(plan.participants[0]).toMatchObject({ x: 24, y: 40, positionLocked: true });
+    expect(plan.participants[0]).toMatchObject({ x: 20, y: 78, positionLocked: true });
   });
 
   it("replaces one slot without changing its previous assignments or other players", () => {
@@ -64,14 +64,24 @@ describe("Black Gold opening and timeline", () => {
     expect(() => replaceBlackGoldPlayer(updated, "1", "20", 12)).toThrow();
   });
 
-  it("uses edited match times for phase instructions and Gold Ball routes", () => {
-    const timing = { buildings: 6, firstBall: 16, secondBall: 27, end: 32 };
+  it("uses edited match times for phase instructions and center routes", () => {
+    const timing = { objectives: 6, center: 16, finalPush: 27, end: 32 };
     expect(validateBgbTiming(timing)).toBe(true);
-    expect(validateBgbTiming({ ...timing, secondBall: 17 })).toBe(false);
+    expect(validateBgbTiming({ ...timing, finalPush: 17 })).toBe(false);
     const team = { ...createPlan(), timing };
     expect(bgbPhases(timing)[2].instruction).toContain("14:00");
     const center = team.strategy.find(item => item.centerCrew)!.participantId;
-    expect(blackGoldPlanAt(team, 15).find(row => row.slot.id === center)?.task).toContain("Regroup");
-    expect(blackGoldPlanAt(team, 16).find(row => row.slot.id === center)?.route?.to).toEqual({ x: 6, y: 142 });
+    const staging = blackGoldPlanAt(team, 13).find(row => row.slot.id === center)!;
+    expect(staging.task).toContain("Rare Earth Factory");
+    expect(staging.route?.to).toBeDefined();
+    expect(blackGoldPlanAt(team, 16).find(row => row.slot.id === center)?.task).toContain("Secure the Rare Earth Factory");
+  });
+
+  it("shows a start clock that counts down with the planner", () => {
+    expect(bgbClock("21:50", 5, 30)).toMatchObject({
+      start: "21:50", current: "21:55", remaining: 25, remainingLabel: "25:00", elapsedLabel: "05:00",
+    });
+    expect(bgbClock("23:50", 20, 30)).toMatchObject({ current: "00:10", remainingLabel: "10:00" });
+    expect(bgbClock("", 5, 30).start).toBeUndefined();
   });
 });

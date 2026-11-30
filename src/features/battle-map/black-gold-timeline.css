@@ -56,6 +56,18 @@
   font-variant-numeric: tabular-nums;
 }
 
+.bgb-phases small {
+  display: block;
+  margin-top: 1px;
+  color: #7f8ea2;
+  font-size: .62rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.bgb-phases button[aria-pressed=true] small {
+  color: #c7aa7d;
+}
+
 .bgb-phases button[aria-pressed=true] {
   border-color: #a97938;
   background: #302517;

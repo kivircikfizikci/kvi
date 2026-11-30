@@ -1,5 +1,10 @@
 export const siteUpdates = [
   {
+    date: "2026-11-30",
+    title: "Measured Black Gold Battlefield",
+    summary: "Black Gold now uses the live 450–549 battlefield coordinates, measured objectives, 36-plot base landing zones, and a remaining-time countdown.",
+  },
+  {
     date: "2026-11-27",
     title: "Game data CSV import",
     summary: "Import visible Alliance and State data from CSV and review the rows before publishing.",

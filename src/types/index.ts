@@ -105,13 +105,29 @@ export interface BlackGoldParticipant {
   createdAt: string;
   updatedAt: string;
 }
+export type BlackGoldBaseSideType = "south-west" | "north-east";
+export interface BlackGoldTiming {
+  objectives: number;
+  center: number;
+  finalPush: number;
+  end: number;
+  /** Legacy fields kept so plans saved before the objective rename still load. */
+  buildings?: number;
+  firstBall?: number;
+  secondBall?: number;
+}
 export interface BlackGoldTeam {
   id: BlackGoldTeamId;
+  /** Coordinate/objective layout version used by the saved plan. */
+  mapVersion?: number;
   name: string;
   eventTime: string;
   participants: BlackGoldParticipant[];
+  /** Alliance colour, used for markers. */
   side?: "red" | "blue";
-  timing?: { buildings: number; firstBall: number; secondBall: number; end: number };
+  /** The base this alliance starts from; decides "our" and "enemy" on the map. */
+  ownBase?: BlackGoldBaseSideType;
+  timing?: BlackGoldTiming;
   strategy?: BlackGoldAssignment[];
   substitutions?: BlackGoldSubstitution[];
   updatedAt: string;
