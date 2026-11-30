@@ -389,10 +389,12 @@ class ScanDialog:
             messagebox.showinfo("Review OCR", "Select a row first.", parent=self.window)
             return
         row = dict(rows[index])
+        old_name = str(row.get("name") or "")
         name = simpledialog.askstring("Edit OCR row", "Name", initialvalue=row.get("name", ""), parent=self.window)
         if not name:
             return
-        row["name"] = name.strip()
+        scope = "alliance" if self.scan_type in {"alliance_info", "state_alliance_power", "state_alliance_kills"} else "player"
+        row["name"] = self.registry.correct(old_name, name.strip(), str(row.get("tag") or ""), scope)
         row["confidence"] = 1.0
         field = "level" if self.scan_type == "alliance_members" else "value"
         value_label = "Watchtower level" if self.scan_type in {"alliance_members", "state_player_level"} else "CP / kills"

@@ -65,6 +65,13 @@ class OcrReaderTests(unittest.TestCase):
         name, _key = registry.observe("MIK000OOO", 0.96)
         self.assertEqual(name, "MIKOOO000")
 
+    def test_manual_correction_overrides_an_incorrect_locked_name(self):
+        registry = CanonicalNameRegistry(["MIKO00000"])
+        registry.correct("MIKO00000", "MIKOOO000")
+        name, _key = registry.observe("MIK000OOO", 0.96)
+        self.assertEqual(name, "MIKOOO000")
+        self.assertEqual(registry.locked_names(), ["MIKOOO000"])
+
     def test_member_screen_does_not_assign_ranks(self):
         rows = parse_member_tokens([
             token("KassAndEffect304", 330, 145, 470, 168),
@@ -86,7 +93,7 @@ class OcrReaderTests(unittest.TestCase):
 
     def test_sex_icon_o_is_removed_only_when_icon_overlaps_name_box(self):
         image = Image.new("RGB", (300, 150), "white")
-        for x in range(100, 104):
+        for x in range(100, 111):
             for y in range(72, 78):
                 image.putpixel((x, y), (60, 150, 240))
         rows = apply_member_sex(image, [{
@@ -95,6 +102,13 @@ class OcrReaderTests(unittest.TestCase):
         }])
         self.assertEqual(rows[0]["name"], "MIKOOO000")
         self.assertEqual(rows[0]["sex"], 1)
+
+    def test_center_rally_notification_is_not_used_as_a_ranking_name(self):
+        rows = parse_ranking_tokens([
+            token("Supplar launched an alliance rally.", 250, 390, 600, 420),
+            token("69,227", 680, 390, 760, 420),
+        ], (800, 842), "state_player_kills")
+        self.assertEqual(rows, [])
 
     def test_alliance_identity_parses_tag_and_name(self):
         rows = parse_alliance_info_tokens([

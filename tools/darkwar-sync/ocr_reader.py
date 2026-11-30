@@ -244,6 +244,21 @@ class CanonicalNameRegistry:
     def name_for(self, entry_id: str, fallback: str = "") -> str:
         return self._entries.get(entry_id, {}).get("name", fallback)
 
+    def correct(self, observed_name: str, corrected_name: str, tag: str = "", scope: str = "player") -> str:
+        """Make an explicit user edit the authoritative canonical spelling."""
+        corrected_name = normalize_name(corrected_name)
+        _name, entry_id = self.observe(observed_name, 0.0, tag, scope)
+        if not entry_id or not identity(corrected_name):
+            return corrected_name
+        self._entries[entry_id].update(
+            name=corrected_name,
+            confidence=1.0,
+            locked=True,
+            tag=identity(tag) or self._entries[entry_id].get("tag", ""),
+            scope=scope,
+        )
+        return corrected_name
+
     def locked_names(self) -> list[str]:
         return sorted(
             (entry["name"] for entry in self._entries.values() if entry["locked"] and entry.get("scope", "player") == "player"),
@@ -288,8 +303,19 @@ def _name_near(tokens: list[OcrToken], value: OcrToken, width: int) -> OcrToken 
         and not re.fullmatch(r"R[1-5]", token.text, re.I)
         and token.text.lower() not in {"survivor", "name", "ranking", "cp", "kills", "level"}
         and len(token.text.strip()) >= 2
+        and not _looks_like_notification(token.text)
     ]
     return max(candidates, key=lambda token: (token.confidence, len(token.text)), default=None)
+
+
+def _looks_like_notification(value: str) -> bool:
+    normalized = normalize_name(value).casefold()
+    phrases = (
+        "launched a rally", "alliance rally", "started a rally",
+        "joined the alliance", "left the alliance", "reinforcements",
+        "is attacking", "was attacked", "obtained", "defeated",
+    )
+    return any(phrase in normalized for phrase in phrases)
 
 
 def parse_ranking_tokens(tokens: list[OcrToken], size: tuple[int, int], scan_type: str) -> list[dict]:
@@ -358,6 +384,7 @@ def parse_member_tokens(tokens: list[OcrToken], size: tuple[int, int]) -> list[d
             and 8 <= detail.y - token.y <= 30
             and len(token.text.strip()) >= 2
             and token.text.lower() not in {"online", "vacant"}
+            and not _looks_like_notification(token.text)
             and not re.fullmatch(r"\d+[mhd]\s+ago", token.text.strip(), re.I)
         ]
         name_token = max(candidates, key=lambda token: (token.confidence, len(token.text)), default=None)
@@ -445,10 +472,10 @@ def apply_member_sex(image: Image.Image, rows: list[dict]) -> list[dict]:
             name_right = int(float(row.get("nameRight") or row.get("screenX") or 0))
             crop = rgb.crop((max(0, name_right - 4), max(0, center_y - 15), min(rgb.width, name_right + 38), min(rgb.height, center_y + 15)))
         else:
-            crop = rgb.crop((max(0, name_left - 34), max(0, center_y - 15), min(rgb.width, name_left + 4), min(rgb.height, center_y + 15)))
+            crop = rgb.crop((max(0, name_left - 42), max(0, center_y - 17), min(rgb.width, name_left + 28), min(rgb.height, center_y + 17)))
         blue = pink = 0
         colored_x: list[int] = []
-        crop_left = max(0, (name_right - 4) if row.get("allianceRank") == "R5" else (name_left - 34))
+        crop_left = max(0, (name_right - 4) if row.get("allianceRank") == "R5" else (name_left - 42))
         for index, (red, green, blue_value) in enumerate(crop.getdata()):
             if blue_value >= 150 and green >= 105 and red <= 130 and blue_value >= red + 45:
                 blue += 1
@@ -462,7 +489,7 @@ def apply_member_sex(image: Image.Image, rows: list[dict]) -> list[dict]:
             # recognized as O/0. Remove it only when the icon is inside the
             # name box, preserving real O/0-prefixed nicknames.
             name = str(row.get("name") or "")
-            if row.get("allianceRank") != "R5" and colored_x and max(colored_x) >= name_left - 2:
+            if row.get("allianceRank") != "R5" and colored_x and max(colored_x) >= name_left + 5:
                 cleaned = re.sub(r"^[O0]\s*", "", name, count=1)
                 if cleaned:
                     row["name"] = cleaned
