@@ -21,6 +21,7 @@ import { db } from "../../db";
 import { PowerHistoryChart } from "../../components/PowerHistoryChart";
 import {
   matchedGamePlayer,
+  normalizeGameName,
   usePlannerStore,
   type GameRosterEntry,
   type GameRosterMatch,
@@ -60,6 +61,8 @@ const emptyProfile: AllianceProfile = {
   state: "",
   updatedAt: "",
 };
+const gameDataKey = (uid: string | undefined, name: string) =>
+  uid || `name:${normalizeGameName(name)}`;
 function PowerChange({ value }: { value: number | null }) {
   if (value == null)
     return <span className="alliance-change neutral">New</span>;
@@ -379,11 +382,13 @@ export function AllianceHub({
   gameDataOpen,
   onGameDataOpenChange,
   canEdit = true,
+  isSiteAdmin = false,
 }: {
   onEdit: (player: Player | null) => void;
   gameDataOpen: boolean;
   onGameDataOpenChange: (open: boolean) => void;
   canEdit?: boolean;
+  isSiteAdmin?: boolean;
 }) {
   const players = usePlannerStore((state) => state.players);
   const deletePlayer = usePlannerStore((state) => state.deletePlayer);
@@ -524,22 +529,34 @@ export function AllianceHub({
     const previousAllianceState = snapshots.find(
       (snapshot) => snapshot.allianceRanking.length,
     );
+    const knownPlayerUids = new Map(
+      snapshots.flatMap((snapshot) => snapshot.playerRanking)
+        .filter((row) => row.uid)
+        .map((row) => [normalizeGameName(row.name), row.uid]),
+    );
+    for (const player of players)
+      if (player.uid) knownPlayerUids.set(normalizeGameName(player.name), player.uid);
+    const knownAllianceUids = new Map(
+      snapshots.flatMap((snapshot) => snapshot.allianceRanking)
+        .filter((row) => row.uid)
+        .map((row) => [normalizeGameName(row.name), row.uid]),
+    );
     const captureTime = Date.parse(result.capturedAt);
     const previousPlayerKills = new Map(snapshots
       .find(snapshot => Date.parse(snapshot.capturedAt) <= captureTime && snapshot.playerRanking.length)
-      ?.playerRanking.map(row => [row.uid, row.totalKills]));
+      ?.playerRanking.map(row => [gameDataKey(row.uid, row.name), row.totalKills]));
     const previousAllianceKills = new Map(snapshots
       .find(snapshot => Date.parse(snapshot.capturedAt) <= captureTime && snapshot.allianceRanking.length)
-      ?.allianceRanking.map(row => [row.uid, row.totalKills]));
+      ?.allianceRanking.map(row => [gameDataKey(row.uid, row.name), row.totalKills]));
     const playerKills = new Map(
       (result.statePlayerKillRanking ?? []).map((row) => [
-        row.uid,
+        gameDataKey(row.uid, row.name),
         row.totalKills,
       ]),
     );
     const allianceKills = new Map(
       (result.stateAllianceKillRanking ?? []).map((row) => [
-        row.uid,
+        gameDataKey(row.uid, row.name),
         row.totalKills,
       ]),
     );
@@ -581,7 +598,7 @@ export function AllianceHub({
         ...snapshot,
         playerRanking: snapshot.playerRanking.map((row) => ({
           ...row,
-          totalKills: playerKills.get(row.uid) ?? row.totalKills,
+          totalKills: playerKills.get(gameDataKey(row.uid, row.name)) ?? row.totalKills,
         })),
       }));
     if (allianceKills.size && !capturedAlliancePower.length && previousAllianceState &&
@@ -590,7 +607,7 @@ export function AllianceHub({
         ...snapshot,
         allianceRanking: snapshot.allianceRanking.map((row) => ({
           ...row,
-          totalKills: allianceKills.get(row.uid) ?? row.totalKills,
+          totalKills: allianceKills.get(gameDataKey(row.uid, row.name)) ?? row.totalKills,
         })),
       }));
     const detectedAt = result.capturedAt;
@@ -640,11 +657,13 @@ export function AllianceHub({
             capturedAt: result.capturedAt,
             playerRanking: capturedPlayerPower.map((row) => ({
               ...row,
-              totalKills: playerKills.get(row.uid) ?? row.totalKills ?? previousPlayerKills.get(row.uid),
+              uid: row.uid || knownPlayerUids.get(normalizeGameName(row.name)) || "",
+              totalKills: playerKills.get(gameDataKey(row.uid, row.name)) ?? row.totalKills ?? previousPlayerKills.get(gameDataKey(row.uid, row.name)),
             })),
             allianceRanking: capturedAlliancePower.map((row) => ({
               ...row,
-              totalKills: allianceKills.get(row.uid) ?? row.totalKills ?? previousAllianceKills.get(row.uid),
+              uid: row.uid || knownAllianceUids.get(normalizeGameName(row.name)) || "",
+              totalKills: allianceKills.get(gameDataKey(row.uid, row.name)) ?? row.totalKills ?? previousAllianceKills.get(gameDataKey(row.uid, row.name)),
             })),
             ...(hasRosterUpdate
               ? { allianceMembers: Array.from(rosterHistory.values()), membershipChanges: isOlderRoster ? [] : membershipChanges }
@@ -1256,6 +1275,11 @@ export function AllianceHub({
                   }{" "}
                   UID matches
                 </Badge>
+                {isSiteAdmin && pendingRoster.some((entry) => !entry.uid) && (
+                  <Badge tone="amber">
+                    {pendingRoster.filter((entry) => !entry.uid).length} UID-less · admin review
+                  </Badge>
+                )}
               </>
             )}
             {pendingStateSnapshot &&
@@ -1281,7 +1305,7 @@ export function AllianceHub({
           )}
           {pendingHasRosterUpdate ? (
             <div className="sync-review-list">
-              {pendingRoster.map((entry) => {
+              {pendingRoster.filter((entry) => entry.uid || isSiteAdmin).map((entry) => {
                 const own = pendingObservations?.source === VISIBLE_GAME_CSV || isProfileAlliance(entry),
                   automatic = own
                     ? matchedGamePlayer(players, entry.name, entry.uid)
@@ -1342,6 +1366,11 @@ export function AllianceHub({
                 ? "This older Alliance roster will be saved to history."
                 : "No Alliance roster update in this capture."}
             </div>
+          )}
+          {!isSiteAdmin && pendingRoster.some((entry) => !entry.uid) && (
+            <p className="sync-admin-note">
+              UID-less OCR rows are hidden and require review by the kvi site administrator.
+            </p>
           )}
           {pendingObservations?.source === VISIBLE_GAME_CSV &&
             Boolean(pendingStateSnapshot?.playerRanking.length || pendingStateSnapshot?.allianceRanking.length) &&

@@ -214,7 +214,7 @@ function parseDarkWarRoster(input: unknown): DarkWarRosterResult {
           rank: number(row.rank),
           totalKills: number(row.totalKills ?? row.armyKill),
         }))
-        .filter((row) => row.uid)
+        .filter((row) => row.name)
     : [];
   const stateAllianceKillRanking = Array.isArray(
     object.stateAllianceKillRanking,
@@ -227,7 +227,7 @@ function parseDarkWarRoster(input: unknown): DarkWarRosterResult {
           rank: number(row.rank),
           totalKills: number(row.totalKills ?? row.armyKill),
         }))
-        .filter((row) => row.uid)
+        .filter((row) => row.name)
     : [];
   if (
     !players.length &&

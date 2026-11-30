@@ -16,11 +16,23 @@ from PIL import Image, ImageTk
 import win32con
 import win32gui
 
-import darkwar_sync
+import snapshot_io
 from ocr_reader import CanonicalNameRegistry, OcrAccumulator, SCAN_TYPES, build_game_data, capture_darkwar_window, capture_darkwar_window_with_bounds, parse_image
 
 
 DEFAULT_SITE = "https://kivircikfizikci.github.io/kvi/"
+
+TABLE_COLUMNS = {
+    "alliance_info": (("name", "Alliance name", 300), ("tag", "Tag", 110), ("confidence", "Confidence", 110), ("status", "Status", 150)),
+    "alliance_members": (("name", "Name", 300), ("level", "Watchtower", 120), ("sex", "Sex", 90), ("confidence", "Confidence", 110), ("status", "Status", 150)),
+    "alliance_power": (("name", "Name", 300), ("value", "CP", 160), ("role", "Role", 90), ("confidence", "Confidence", 110), ("status", "Status", 150)),
+    "alliance_kills": (("name", "Name", 300), ("value", "Kills", 160), ("role", "Role", 90), ("confidence", "Confidence", 110), ("status", "Status", 150)),
+    "state_alliance_power": (("name", "Alliance", 300), ("tag", "Tag", 100), ("value", "CP", 180), ("confidence", "Confidence", 110), ("status", "Status", 150)),
+    "state_alliance_kills": (("name", "Alliance", 300), ("tag", "Tag", 100), ("value", "Kills", 180), ("confidence", "Confidence", 110), ("status", "Status", 150)),
+    "state_player_power": (("name", "Name", 320), ("tag", "Tag", 100), ("value", "CP", 180), ("confidence", "Confidence", 110), ("status", "Status", 150)),
+    "state_player_kills": (("name", "Name", 320), ("tag", "Tag", 100), ("value", "Kills", 180), ("confidence", "Confidence", 110), ("status", "Status", 150)),
+    "state_player_level": (("name", "Name", 320), ("tag", "Tag", 100), ("value", "Watchtower", 140), ("confidence", "Confidence", 110), ("status", "Status", 150)),
+}
 
 
 class RegionSelector:
@@ -179,17 +191,17 @@ class ScanDialog:
         self.region_status = tk.Label(region_row, text="Waiting for the Dark War window", bg="#090c12", fg="#f6bd60", font=("Segoe UI", 9))
         self.region_status.pack(side="left")
         ttk.Button(region_row, text="Refresh full game window", style="Secondary.TButton", command=self.use_full_game_window).pack(side="right")
-        columns = ("rank", "name", "tag", "value", "level", "role", "confidence")
+        self.column_specs = TABLE_COLUMNS[self.scan_type]
+        columns = tuple(column for column, _heading, _width in self.column_specs)
         frame = tk.Frame(self.window, bg="#10151e", highlightbackground="#2a3545", highlightthickness=1)
         frame.pack(fill="both", expand=True, padx=20, pady=(0, 14))
         self.table = ttk.Treeview(frame, columns=columns, show="headings", selectmode="browse")
-        value_heading = "Watchtower" if self.scan_type == "state_player_level" else "CP / Kills"
-        level_heading = "Watchtower" if self.scan_type == "alliance_members" else "HQ"
-        headings = {"rank": "Rank", "name": "Name", "tag": "Tag", "value": value_heading, "level": level_heading, "role": "Role", "confidence": "Confidence"}
-        widths = {"rank": 55, "name": 235, "tag": 80, "value": 130, "level": 55, "role": 60, "confidence": 85}
-        for column in columns:
-            self.table.heading(column, text=headings[column])
-            self.table.column(column, width=widths[column], anchor="w" if column == "name" else "center")
+        for column, heading, width in self.column_specs:
+            self.table.heading(column, text=heading)
+            self.table.column(column, width=width, anchor="w" if column in {"name", "status"} else "center")
+        self.table.tag_configure("confirmed", background="#17392c", foreground="#e7fff2")
+        self.table.tag_configure("review", background="#3b2d1c", foreground="#fff0d2")
+        self.table.tag_configure("low", background="#3a2025", foreground="#ffe6e8")
         scrollbar = ttk.Scrollbar(frame, orient="vertical", command=self.table.yview)
         self.table.configure(yscrollcommand=scrollbar.set)
         self.table.pack(side="left", fill="both", expand=True)
@@ -241,6 +253,10 @@ class ScanDialog:
                 continue
             try:
                 rows = parse_image(image, self.scan_type)
+                if any(float(row.get("confidence") or 0) < OcrAccumulator.MIN_CONFIDENCE for row in rows):
+                    # Allow the unchanged visible frame to be sampled again;
+                    # weak readings are never admitted into the table.
+                    self.last_signature = None
                 self.accumulator.add(rows)
                 self.frames += 1
                 current_rows = self.accumulator.rows()
@@ -331,8 +347,25 @@ class ScanDialog:
         if children:
             self.table.delete(*children)
         for row in rows:
-            value = row.get("value", row.get("power", ""))
-            self.table.insert("", "end", values=(row.get("rank", ""), row.get("name", ""), row.get("tag", ""), f"{int(value):,}" if value != "" else "", row.get("level", ""), row.get("allianceRank", ""), f"{float(row.get('confidence') or 0) * 100:.1f}%"))
+            confidence = float(row.get("confidence") or 0)
+            observations = int(row.get("observations") or 1)
+            status = (
+                "Confirmed"
+                if confidence >= CanonicalNameRegistry.LOCK_THRESHOLD
+                else f"Verified ×{observations}"
+                if observations >= 2
+                else "Verify again"
+            )
+            display = {
+                **row,
+                "value": f"{int(row.get('value') or 0):,}" if row.get("value") not in (None, "") else "",
+                "role": row.get("allianceRank", ""),
+                "sex": {1: "Male", 2: "Female"}.get(int(row.get("sex") or 0), "—"),
+                "confidence": f"{confidence * 100:.1f}%",
+                "status": status,
+            }
+            tag = "confirmed" if confidence >= CanonicalNameRegistry.LOCK_THRESHOLD else "review" if confidence >= 0.95 else "low"
+            self.table.insert("", "end", values=tuple(display.get(column, "") for column, _heading, _width in self.column_specs), tags=(tag,))
         self.counter.configure(text=f"{len(rows)} / {self.accumulator.limit} rows")
 
     def stop_scan(self):
@@ -394,9 +427,12 @@ class ScanDialog:
 
 class SyncWindow:
     def __init__(self, site_url: str):
-        self.site_url, self.scans = site_url, {}
+        self.site_url = site_url
         self.registry_path = Path(os.getenv("LOCALAPPDATA", str(Path.home()))) / "KVI-DarkWar-OCR" / "canonical-names.json"
+        self.session_path = self.registry_path.with_name("pending-session.json")
         self.name_registry = CanonicalNameRegistry(self.load_locked_names())
+        self.scans = self.load_pending_session()
+        self.persist_lock = threading.Lock()
         self.root = tk.Tk()
         self.root.title("KVI Dark War OCR Sync")
         self.root.geometry("1040x780")
@@ -404,6 +440,7 @@ class SyncWindow:
         self.root.configure(bg="#090c12")
         self.configure_styles()
         self.build_ui()
+        self.restore_session_ui()
 
     def configure_styles(self):
         style = ttk.Style(self.root)
@@ -446,6 +483,7 @@ class SyncWindow:
         canvas.bind("<Configure>", lambda event: canvas.itemconfigure(grid_window, width=event.width))
         canvas.bind("<MouseWheel>", lambda event: canvas.yview_scroll(int(-event.delta / 120), "units"))
         self.status_labels = {}
+        self.scan_buttons = {}
         groups = [
             ("ALLIANCE", ["alliance_info", "alliance_members", "alliance_power", "alliance_kills"]),
             ("STATE · RUN TOP TO BOTTOM", ["state_alliance_power", "state_alliance_kills", "state_player_power", "state_player_kills", "state_player_level"]),
@@ -464,7 +502,9 @@ class SyncWindow:
                 status = tk.Label(text, text=f"Not scanned · open {SCAN_TYPES[key][1]} · max {OcrAccumulator(key).limit}", bg="#10151e", fg="#7f8a9d", font=("Segoe UI", 9))
                 status.pack(anchor="w")
                 self.status_labels[key] = status
-                ttk.Button(card, text="Scan", style="Secondary.TButton", command=lambda selected=key: self.open_scan(selected)).grid(row=0, column=1, padx=12, pady=9)
+                button = ttk.Button(card, text="Scan", style="Secondary.TButton", command=lambda selected=key: self.open_scan(selected))
+                button.grid(row=0, column=1, padx=12, pady=9)
+                self.scan_buttons[key] = button
                 row_index += 1
         grid.columnconfigure(0, weight=1)
         summary = tk.Frame(content, bg="#10151e", width=300, highlightbackground="#2a3545", highlightthickness=1)
@@ -488,10 +528,9 @@ class SyncWindow:
 
     def approve_scan(self, scan_type: str, rows: list[dict]):
         self.scans[scan_type] = OcrAccumulator(scan_type, rows, self.name_registry).rows()
-        for key, existing in list(self.scans.items()):
-            self.scans[key] = OcrAccumulator(key, existing, self.name_registry).rows()
-        self.save_locked_names()
+        self.persist_pending_session()
         self.status_labels[scan_type].configure(text=f"Approved · {len(self.scans[scan_type])} rows", fg="#61d095")
+        self.scan_buttons[scan_type].configure(text="Verify again")
         self.refresh_summary()
 
     def load_locked_names(self) -> list[str]:
@@ -508,6 +547,49 @@ class SyncWindow:
             encoding="utf-8",
         )
 
+    def load_pending_session(self) -> dict[str, list[dict]]:
+        try:
+            payload = json.loads(self.session_path.read_text(encoding="utf-8"))
+            scans = payload.get("scans", {})
+            return {
+                key: OcrAccumulator(key, rows, self.name_registry).rows()
+                for key, rows in scans.items()
+                if key in SCAN_TYPES and isinstance(rows, list)
+            }
+        except (OSError, ValueError, TypeError):
+            return {}
+
+    def persist_pending_session(self):
+        snapshot = {key: [dict(row) for row in rows] for key, rows in self.scans.items()}
+        locked_names = self.name_registry.locked_names()
+
+        def worker():
+            with self.persist_lock:
+                self.session_path.parent.mkdir(parents=True, exist_ok=True)
+                session_temp = self.session_path.with_suffix(".tmp")
+                names_temp = self.registry_path.with_suffix(".tmp")
+                session_temp.write_text(
+                    json.dumps({"scans": snapshot}, ensure_ascii=False, indent=2),
+                    encoding="utf-8",
+                )
+                names_temp.write_text(
+                    json.dumps({"lockedNames": locked_names}, ensure_ascii=False, indent=2),
+                    encoding="utf-8",
+                )
+                session_temp.replace(self.session_path)
+                names_temp.replace(self.registry_path)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def restore_session_ui(self):
+        for key, rows in self.scans.items():
+            self.status_labels[key].configure(
+                text=f"Recovered · {len(rows)} rows · verify or continue",
+                fg="#f6bd60",
+            )
+            self.scan_buttons[key].configure(text="Verify again")
+        self.refresh_summary()
+
     def refresh_summary(self):
         lines = [f"{SCAN_TYPES[key][0]}: {len(self.scans.get(key, []))}" for key in SCAN_TYPES if self.scans.get(key)]
         total = sum(len(rows) for rows in self.scans.values())
@@ -515,11 +597,35 @@ class SyncWindow:
         self.save_button.configure(state="normal" if total else "disabled")
 
     def save_json(self):
-        try:
-            json_path, csv_path = darkwar_sync.save_game_snapshot(build_game_data(self.scans))
-        except Exception as error:
-            messagebox.showerror("KVI OCR Sync", str(error), parent=self.root)
+        self.save_button.configure(state="disabled", text="Saving…")
+        self.last_saved.configure(text="Building Game Data in the background…")
+        snapshot = {key: [dict(row) for row in rows] for key, rows in self.scans.items()}
+
+        def worker():
+            try:
+                result = snapshot_io.save_game_snapshot(build_game_data(snapshot))
+                self.root.after(0, lambda: self.finish_save(result, None))
+            except Exception as error:
+                self.root.after(0, lambda: self.finish_save(None, str(error)))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def finish_save(self, result, error: str | None):
+        self.save_button.configure(state="normal", text="Save Game Data JSON")
+        if error:
+            self.last_saved.configure(text="Save failed")
+            messagebox.showerror("KVI OCR Sync", error, parent=self.root)
             return
+        json_path, csv_path = result
+        try:
+            self.session_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+        self.scans.clear()
+        for key, label in self.status_labels.items():
+            label.configure(text=f"Not scanned · open {SCAN_TYPES[key][1]} · max {OcrAccumulator(key).limit}", fg="#7f8a9d")
+            self.scan_buttons[key].configure(text="Scan")
+        self.refresh_summary()
         self.last_saved.configure(text=f"Saved: {json_path.name}")
         messagebox.showinfo("Game Data saved", f"Upload this file on the Alliance page:\n\n{json_path}\n\nAlliance CSV was also saved:\n{csv_path}", parent=self.root)
 
@@ -527,12 +633,17 @@ class SyncWindow:
         if self.scans and not messagebox.askyesno("Reset OCR session", "Discard every approved OCR category?", parent=self.root):
             return
         self.scans.clear()
+        try:
+            self.session_path.unlink(missing_ok=True)
+        except OSError:
+            pass
         for key, label in self.status_labels.items():
             label.configure(text=f"Not scanned · open {SCAN_TYPES[key][1]} · max {OcrAccumulator(key).limit}", fg="#7f8a9d")
+            self.scan_buttons[key].configure(text="Scan")
         self.refresh_summary()
 
     def open_saved_folder(self):
-        folder = darkwar_sync.desktop_directory() / "KVI Dark War Sync"
+        folder = snapshot_io.desktop_directory() / "KVI Dark War Sync"
         folder.mkdir(parents=True, exist_ok=True)
         os.startfile(folder)
 

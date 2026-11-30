@@ -494,6 +494,13 @@ export default function App() {
       />
     );
   const signedIn = cloud.role !== "viewer",
+    loginUid = readAuth("kvi-cloud-user-uid"),
+    isSiteAdmin = Boolean(
+      signedIn &&
+      loginUid &&
+      officerPlayer?.name.trim().toLocaleLowerCase("en-US") === "kvi" &&
+      (officerPlayer.uid === loginUid || officerPlayer.id === loginUid),
+    ),
     sessionLabel = signedIn
       ? `${canEdit && officerPlayer ? officerPlayer.name : cloud.label} · ${cloud.role.toUpperCase()}`
       : "Visitor · State only";
@@ -727,6 +734,7 @@ export default function App() {
         ) : (
           <AllianceHub
             canEdit={canEdit}
+            isSiteAdmin={isSiteAdmin}
             onEdit={(player) => canEdit && setEditor(player)}
             gameDataOpen={gameDataOpen}
             onGameDataOpenChange={setGameDataOpen}

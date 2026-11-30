@@ -3,7 +3,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from difflib import SequenceMatcher
-import hashlib
 import re
 import threading
 import unicodedata
@@ -80,7 +79,9 @@ def tokens_from_image(image: Image.Image) -> list[OcrToken]:
     with _inference_lock:
         result = ocr_engine()(
             image.convert("RGB"), text_score=0.50,
-            use_det=True, use_cls=True, use_rec=True,
+            # Game UI text is always upright; skipping orientation
+            # classification removes a full model pass from every frame.
+            use_det=True, use_cls=False, use_rec=True,
         )
     boxes = getattr(result, "boxes", None)
     if boxes is None:
@@ -363,10 +364,6 @@ def parse_member_tokens(tokens: list[OcrToken], size: tuple[int, int]) -> list[d
         if not name_token:
             continue
         name = normalize_name(name_token.text)
-        if len(name) > 1 and name[0] == "0" and name[1].isalpha():
-            name = name[1:].lstrip()
-        if name[:1] in {"O", "0", "�"} and name_token.left < detail.left - 2:
-            name = name[1:].lstrip()
         rows.append({
             "name": name,
             "level": level,
@@ -450,13 +447,25 @@ def apply_member_sex(image: Image.Image, rows: list[dict]) -> list[dict]:
         else:
             crop = rgb.crop((max(0, name_left - 34), max(0, center_y - 15), min(rgb.width, name_left + 4), min(rgb.height, center_y + 15)))
         blue = pink = 0
-        for red, green, blue_value in crop.getdata():
+        colored_x: list[int] = []
+        crop_left = max(0, (name_right - 4) if row.get("allianceRank") == "R5" else (name_left - 34))
+        for index, (red, green, blue_value) in enumerate(crop.getdata()):
             if blue_value >= 150 and green >= 105 and red <= 130 and blue_value >= red + 45:
                 blue += 1
+                colored_x.append(crop_left + index % crop.width)
             if red >= 180 and blue_value >= 105 and green <= 165 and red >= green + 45:
                 pink += 1
+                colored_x.append(crop_left + index % crop.width)
         if max(blue, pink) >= 4:
             row["sex"] = 1 if blue > pink else 2
+            # The colored sex icon can be merged into the OCR name box and
+            # recognized as O/0. Remove it only when the icon is inside the
+            # name box, preserving real O/0-prefixed nicknames.
+            name = str(row.get("name") or "")
+            if row.get("allianceRank") != "R5" and colored_x and max(colored_x) >= name_left - 2:
+                cleaned = re.sub(r"^[O0]\s*", "", name, count=1)
+                if cleaned:
+                    row["name"] = cleaned
     return rows
 
 
@@ -514,20 +523,27 @@ def parse_image(image: Image.Image, scan_type: str) -> list[dict]:
 
 
 class OcrAccumulator:
+    MIN_CONFIDENCE = 0.90
+
     def __init__(self, scan_type: str, seed: list[dict] | None = None, registry: CanonicalNameRegistry | None = None):
         self.scan_type = scan_type
         self.limit = SCAN_LIMITS[scan_type]
         self.registry = registry or CanonicalNameRegistry()
         self._rows: dict[str, dict] = {}
         for row in seed or []:
-            self.add([row])
+            self.add([row], seed=True)
 
-    def add(self, rows: list[dict]):
+    def add(self, rows: list[dict], seed: bool = False):
         for row in rows:
+            confidence = float(row.get("confidence", 1.0) or 0)
+            # A weak OCR result is not useful evidence. Do not show or retain
+            # it; a later frame can try the same visible row again.
+            if confidence < self.MIN_CONFIDENCE:
+                continue
             scope = "alliance" if self.scan_type in {"alliance_info", "state_alliance_power", "state_alliance_kills"} else "player"
             canonical_name, canonical_id = self.registry.observe(
                 str(row.get("name") or ""),
-                float(row.get("confidence") or 0),
+                confidence,
                 str(row.get("tag") or ""),
                 scope,
             )
@@ -536,13 +552,20 @@ class OcrAccumulator:
             current = self._rows.get(canonical_id)
             if current is None and len(self._rows) >= self.limit:
                 continue
-            if current is None or float(row.get("confidence") or 0) >= float(current.get("confidence") or 0):
-                merged = {**row, "name": canonical_name, "_canonicalId": canonical_id}
+            observations = (
+                int(current.get("observations") or 1) + 1
+                if current
+                else max(1, int(row.get("observations") or 1))
+            )
+            if current is None or confidence >= float(current.get("confidence") or 0):
+                merged = {**row, "name": canonical_name, "_canonicalId": canonical_id, "observations": observations}
                 if current:
                     for field in ("allianceRank", "sex", "level", "power", "tag"):
                         if not merged.get(field) and current.get(field):
                             merged[field] = current[field]
                 self._rows[canonical_id] = merged
+            elif current:
+                current["observations"] = observations
 
     def rows(self) -> list[dict]:
         rows = [
@@ -556,11 +579,6 @@ class OcrAccumulator:
             return sorted(rows, key=lambda row: identity(row.get("name", "")))[:self.limit]
         rows.sort(key=lambda row: (-int(row.get("value") or 0), identity(row.get("name", ""))))
         return [{**row, "rank": index + 1} for index, row in enumerate(rows[:self.limit])]
-
-
-def _pseudo_uid(kind: str, tag: str, name: str) -> str:
-    digest = hashlib.sha256(f"{kind}|{identity(tag)}|{identity(name)}".encode("utf-8")).hexdigest()[:20]
-    return f"ocr:{kind}:{digest}"
 
 
 def _index(rows: list[dict]) -> dict[str, dict]:
@@ -614,9 +632,8 @@ def build_game_data(scans: dict[str, list[dict]]) -> dict:
     for index, row in enumerate(scans.get("state_player_power", [])):
         key = identity(row["name"])
         kills, level = player_kills.get(key, {}), player_levels.get(key, {})
-        uid = _pseudo_uid("player", row.get("tag", ""), row["name"])
         state_players.append({
-            "uid": uid,
+            "uid": "",
             "name": row["name"],
             "rank": int(row.get("rank") or index + 1),
             "power": int(row.get("value") or 0),
@@ -633,7 +650,7 @@ def build_game_data(scans: dict[str, list[dict]]) -> dict:
     state_alliances = []
     for index, row in enumerate(scans.get("state_alliance_power", [])):
         state_alliances.append({
-            "uid": _pseudo_uid("alliance", row.get("tag", ""), row["name"]),
+            "uid": "",
             "name": row["name"],
             "tag": row.get("tag", ""),
             "rank": int(row.get("rank") or index + 1),
@@ -647,7 +664,7 @@ def build_game_data(scans: dict[str, list[dict]]) -> dict:
     state_player_kills = []
     for index, row in enumerate(scans.get("state_player_kills", [])):
         state_player_kills.append({
-            "uid": _pseudo_uid("player", row.get("tag", ""), row["name"]),
+            "uid": "",
             "name": row["name"],
             "rank": int(row.get("rank") or index + 1),
             "totalKills": int(row.get("value") or 0),
@@ -655,7 +672,7 @@ def build_game_data(scans: dict[str, list[dict]]) -> dict:
     state_alliance_kills = []
     for index, row in enumerate(scans.get("state_alliance_kills", [])):
         state_alliance_kills.append({
-            "uid": _pseudo_uid("alliance", row.get("tag", ""), row["name"]),
+            "uid": "",
             "name": row["name"],
             "tag": row.get("tag", ""),
             "rank": int(row.get("rank") or index + 1),

@@ -158,4 +158,17 @@ describe("saved Dark War roster", () => {
       { uid: "a1", name: "Alliance", tag: "TAG", rank: 1, totalKills: 789 },
     ]);
   });
+  it("keeps UID-less OCR kill rows so the upload can match them by name", () => {
+    const result = parseSavedDarkWarRoster(JSON.stringify({
+      players: [],
+      statePlayerKillRanking: [
+        { uid: "", name: "Nguyễn", rank: 1, totalKills: 456 },
+      ],
+      stateAllianceKillRanking: [
+        { uid: "", name: "Alliance", tag: "TAG", rank: 1, totalKills: 789 },
+      ],
+    }));
+    expect(result.statePlayerKillRanking[0]).toMatchObject({ uid: "", name: "Nguyễn" });
+    expect(result.stateAllianceKillRanking[0]).toMatchObject({ uid: "", name: "Alliance" });
+  });
 });

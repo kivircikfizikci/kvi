@@ -4,3 +4,4 @@ Pillow==13.0.0
 pywin32==312
 rapidocr==3.10.0
 onnxruntime==1.32.0
+opencv-python-headless==4.10.0.84

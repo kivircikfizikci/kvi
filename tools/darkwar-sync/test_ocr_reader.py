@@ -1,6 +1,7 @@
 import unittest
+from PIL import Image
 
-from ocr_reader import CanonicalNameRegistry, OcrAccumulator, OcrToken, build_game_data, parse_alliance_info_tokens, parse_member_tokens, parse_ranking_tokens
+from ocr_reader import CanonicalNameRegistry, OcrAccumulator, OcrToken, apply_member_sex, build_game_data, parse_alliance_info_tokens, parse_member_tokens, parse_ranking_tokens
 
 
 def token(text, left, top, right, bottom, confidence=0.99):
@@ -59,6 +60,11 @@ class OcrReaderTests(unittest.TestCase):
         self.assertEqual(power.rows()[0]["name"], "DanneO681")
         self.assertEqual(registry.locked_names(), ["DanneO681"])
 
+    def test_long_o_zero_runs_resolve_to_locked_canonical_name(self):
+        registry = CanonicalNameRegistry(["MIKOOO000"])
+        name, _key = registry.observe("MIK000OOO", 0.96)
+        self.assertEqual(name, "MIKOOO000")
+
     def test_member_screen_does_not_assign_ranks(self):
         rows = parse_member_tokens([
             token("KassAndEffect304", 330, 145, 470, 168),
@@ -70,6 +76,25 @@ class OcrReaderTests(unittest.TestCase):
         indexed = {row["name"]: row for row in rows}
         self.assertNotIn("allianceRank", indexed["KassAndEffect304"])
         self.assertNotIn("allianceRank", indexed["DanneO681"])
+
+    def test_member_name_keeps_real_o_and_zero_runs(self):
+        rows = parse_member_tokens([
+            token("MIKOOO000", 270, 470, 380, 489),
+            token("A29141.76M", 260, 490, 360, 509),
+        ], (800, 842))
+        self.assertEqual(rows[0]["name"], "MIKOOO000")
+
+    def test_sex_icon_o_is_removed_only_when_icon_overlaps_name_box(self):
+        image = Image.new("RGB", (300, 150), "white")
+        for x in range(100, 104):
+            for y in range(72, 78):
+                image.putpixel((x, y), (60, 150, 240))
+        rows = apply_member_sex(image, [{
+            "name": "OMIKOOO000", "nameLeft": 100, "screenX": 150,
+            "nameRight": 220, "screenY": 75,
+        }])
+        self.assertEqual(rows[0]["name"], "MIKOOO000")
+        self.assertEqual(rows[0]["sex"], 1)
 
     def test_alliance_identity_parses_tag_and_name(self):
         rows = parse_alliance_info_tokens([
@@ -103,7 +128,7 @@ class OcrReaderTests(unittest.TestCase):
         self.assertEqual(result["players"][0]["allianceTag"], "ASM")
         self.assertEqual(result["players"][0]["allianceName"], "ASYLUM")
         self.assertEqual(result["stateSnapshot"]["playerRanking"][0]["allianceTag"], "ASM")
-        self.assertTrue(result["stateSnapshot"]["playerRanking"][0]["uid"].startswith("ocr:player:"))
+        self.assertEqual(result["stateSnapshot"]["playerRanking"][0]["uid"], "")
         self.assertEqual(result["stateSnapshot"]["playerRanking"][0]["level"], 30)
         self.assertEqual(result["stateSnapshot"]["playerRanking"][0]["watchtowerLevel"], 30)
         self.assertEqual(result["stateAllianceKillRanking"][0]["totalKills"], 52_000_000)
@@ -126,6 +151,24 @@ class OcrReaderTests(unittest.TestCase):
             "alliance_power": [{"name": "Player", "value": 10_000_000, "allianceRank": "R3", "confidence": 0.99}],
         })
         self.assertEqual(result["players"][0]["allianceRank"], "R3")
+
+    def test_accumulator_rejects_rows_below_ninety_percent(self):
+        accumulator = OcrAccumulator("state_player_power")
+        accumulator.add([
+            {"name": "Weak reading", "value": 10_000_000, "confidence": 0.899},
+            {"name": "Accepted reading", "value": 20_000_000, "confidence": 0.90},
+        ])
+        self.assertEqual([row["name"] for row in accumulator.rows()], ["Accepted reading"])
+
+    def test_second_scan_counts_as_verification_without_changing_confidence(self):
+        registry = CanonicalNameRegistry()
+        first = OcrAccumulator("state_player_power", registry=registry)
+        first.add([{"name": "DanneO681", "value": 128_000_000, "confidence": 0.94}])
+        second = OcrAccumulator("state_player_power", first.rows(), registry)
+        second.add([{"name": "Danne0681", "value": 128_000_000, "confidence": 0.93}])
+        self.assertEqual(len(second.rows()), 1)
+        self.assertEqual(second.rows()[0]["observations"], 2)
+        self.assertEqual(second.rows()[0]["name"], "DanneO681")
 
 
 if __name__ == "__main__":

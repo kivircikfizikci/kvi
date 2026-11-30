@@ -5,6 +5,7 @@ __pycache__/
 dist/
 build/
 *.spec
+!tools/darkwar-sync/KVI-DarkWar-Sync.spec
 *.local
 .DS_Store
 coverage/
