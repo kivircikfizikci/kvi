@@ -18,7 +18,7 @@ import win32process
 
 SCAN_TYPES = {
     "alliance_info": ("Alliance identity", "Alliance"),
-    "alliance_members": ("Alliance members", "Members"),
+    "alliance_members": ("Alliance members · sex & watchtower", "Members"),
     "alliance_power": ("Alliance member CP", "Ranking · CP"),
     "alliance_kills": ("Alliance member kills", "Ranking · Kills"),
     "state_alliance_power": ("1. State alliance CP ranking", "Alliance CP"),
@@ -62,6 +62,7 @@ class OcrToken:
 
 _engine: RapidOCR | None = None
 _engine_lock = threading.Lock()
+_inference_lock = threading.RLock()
 
 
 def ocr_engine() -> RapidOCR:
@@ -73,11 +74,19 @@ def ocr_engine() -> RapidOCR:
 
 
 def tokens_from_image(image: Image.Image) -> list[OcrToken]:
-    result = ocr_engine()(image.convert("RGB"), text_score=0.50)
-    if result.boxes is None:
+    # RapidOCR keeps use_det/use_cls/use_rec as mutable engine state. Always
+    # set all three modes explicitly and serialize calls from multiple scan
+    # dialogs so a badge-recognition pass cannot leak into the next frame.
+    with _inference_lock:
+        result = ocr_engine()(
+            image.convert("RGB"), text_score=0.50,
+            use_det=True, use_cls=True, use_rec=True,
+        )
+    boxes = getattr(result, "boxes", None)
+    if boxes is None:
         return []
     tokens = []
-    for box, text, score in zip(result.boxes, result.txts, result.scores):
+    for box, text, score in zip(boxes, result.txts, result.scores):
         xs, ys = [float(point[0]) for point in box], [float(point[1]) for point in box]
         tokens.append(OcrToken(str(text).strip(), float(score), min(xs), min(ys), max(xs), max(ys)))
     return tokens
@@ -337,10 +346,6 @@ def _member_power_level(value: str) -> tuple[int | None, int | None]:
 
 def parse_member_tokens(tokens: list[OcrToken], size: tuple[int, int]) -> list[dict]:
     width, height = size
-    rank_headers = sorted(
-        (token for token in tokens if re.fullmatch(r"R[1-5]", token.text.strip(), re.I)),
-        key=lambda token: token.y,
-    )
     rows = []
     for detail in tokens:
         level, power = _member_power_level(detail.text)
@@ -362,15 +367,9 @@ def parse_member_tokens(tokens: list[OcrToken], size: tuple[int, int]) -> list[d
             name = name[1:].lstrip()
         if name[:1] in {"O", "0", "�"} and name_token.left < detail.left - 2:
             name = name[1:].lstrip()
-        preceding = [header for header in rank_headers if header.y < name_token.y]
-        # The centered player above all rank sections is the alliance leader.
-        # Section headers then define R4/R3/R2/R1 until the next header.
-        rank = preceding[-1].text.upper() if preceding else ("R5" if name_token.y < height * 0.30 else "")
         rows.append({
             "name": name,
-            "power": power,
             "level": level,
-            "allianceRank": rank,
             "confidence": round(min(name_token.confidence, detail.confidence), 4),
             "screenX": round(name_token.x, 1),
             "nameLeft": round(name_token.left, 1),
@@ -395,9 +394,7 @@ def parse_member_tokens(tokens: list[OcrToken], size: tuple[int, int]) -> list[d
             continue
         rows.append({
             "name": normalize_name(name_token.text),
-            "power": int(float(match.group(1).replace(",", ".")) * 1_000_000),
             "level": int(match.group(2)),
-            "allianceRank": "R5",
             "confidence": round(min(name_token.confidence, detail.confidence), 4),
             "screenX": round(name_token.x, 1),
             "nameLeft": round(name_token.left, 1),
@@ -489,7 +486,8 @@ def apply_alliance_ranks(image: Image.Image, rows: list[dict]) -> list[dict]:
         left, right = max(0, name_left - 63), max(1, name_left - 12)
         top, bottom = max(0, center_y - 27), min(image.height, center_y + 27)
         crop = image.crop((left, top, right, bottom)).resize((200, 200), Image.Resampling.LANCZOS)
-        result = ocr_engine()(crop, use_det=False, use_cls=False, use_rec=True)
+        with _inference_lock:
+            result = ocr_engine()(crop, use_det=False, use_cls=False, use_rec=True)
         texts = tuple(result.txts or ())
         scores = tuple(result.scores or ())
         if not texts:
@@ -508,7 +506,6 @@ def parse_image(image: Image.Image, scan_type: str) -> list[dict]:
     if scan_type == "alliance_info":
         return parse_alliance_info_tokens(tokens, image.size)
     if scan_type == "alliance_members":
-        tokens.extend(member_rank_tokens(image, tokens))
         return apply_member_sex(image, parse_member_tokens(tokens, image.size))
     rows = parse_ranking_tokens(tokens, image.size, scan_type)
     if scan_type in {"alliance_power", "alliance_kills"}:
@@ -556,7 +553,7 @@ class OcrAccumulator:
         if self.scan_type == "alliance_info":
             return rows[:1]
         if self.scan_type == "alliance_members":
-            return sorted(rows, key=lambda row: (-int(row.get("power") or 0), identity(row.get("name", ""))))[:self.limit]
+            return sorted(rows, key=lambda row: identity(row.get("name", "")))[:self.limit]
         rows.sort(key=lambda row: (-int(row.get("value") or 0), identity(row.get("name", ""))))
         return [{**row, "rank": index + 1} for index, row in enumerate(rows[:self.limit])]
 
@@ -590,8 +587,8 @@ def build_game_data(scans: dict[str, list[dict]]) -> dict:
     alliance_power = scans.get("alliance_power", [])
     alliance_kills = _index(scans.get("alliance_kills", []))
     roster_source = alliance_power or [
-        {"name": row["name"], "value": row.get("power", 0), "rank": index + 1}
-        for index, row in enumerate(sorted(members.values(), key=lambda item: -int(item.get("power") or 0)))
+        {"name": row["name"], "value": 0, "rank": index + 1}
+        for index, row in enumerate(members.values())
     ]
     players = []
     for index, row in enumerate(roster_source):
@@ -599,11 +596,12 @@ def build_game_data(scans: dict[str, list[dict]]) -> dict:
         member, kills = members.get(key, {}), alliance_kills.get(key, {})
         players.append({
             "name": row["name"],
-            "power": int(row.get("value") or member.get("power") or 0),
+            "power": int(row.get("value") or 0),
             "totalKills": int(kills.get("value") or 0),
             "rank": int(row.get("rank") or index + 1),
-            "allianceRank": row.get("allianceRank") or member.get("allianceRank") or "R1",
+            "allianceRank": row.get("allianceRank") or "R1",
             "mainBuildingLevel": int(member.get("level") or 0),
+            "watchtowerLevel": int(member.get("level") or 0),
             "sex": int(member.get("sex") or 0) or None,
             "country": "",
             "allianceTag": alliance_tag,

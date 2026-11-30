@@ -158,14 +158,14 @@ class ScanDialog:
         self.window.after(120, self.poll)
         threading.Thread(target=self.capture_loop, daemon=True).start()
         threading.Thread(target=self.ocr_loop, daemon=True).start()
-        self.window.after(300, self.select_region)
+        self.window.after(300, self.use_full_game_window)
 
     def build_ui(self):
         header = tk.Frame(self.window, bg="#10151e")
         header.pack(fill="x")
         tk.Label(header, text="LIVE OCR SCAN", bg="#10151e", fg="#ff9a5a", font=("Segoe UI", 9, "bold")).pack(anchor="w", padx=20, pady=(14, 2))
         tk.Label(header, text=SCAN_TYPES[self.scan_type][0], bg="#10151e", fg="#f3f6fb", font=("Segoe UI", 18, "bold")).pack(anchor="w", padx=20)
-        tk.Label(header, text=f"Open {SCAN_TYPES[self.scan_type][1]} in Dark War. Select its list area, then scroll slowly. Maximum {self.accumulator.limit} rows.", bg="#10151e", fg="#9eabc0", font=("Segoe UI", 10)).pack(anchor="w", padx=20, pady=(3, 15))
+        tk.Label(header, text=f"Open {SCAN_TYPES[self.scan_type][1]} in Dark War. The full game window is captured automatically; scroll slowly. Maximum {self.accumulator.limit} rows.", bg="#10151e", fg="#9eabc0", font=("Segoe UI", 10)).pack(anchor="w", padx=20, pady=(3, 15))
         status_row = tk.Frame(self.window, bg="#090c12")
         status_row.pack(fill="x", padx=20, pady=(14, 8))
         self.status_dot = tk.Label(status_row, text="●", bg="#090c12", fg="#62a5ff", font=("Segoe UI", 13))
@@ -176,15 +176,16 @@ class ScanDialog:
         self.counter.pack(side="right")
         region_row = tk.Frame(self.window, bg="#090c12")
         region_row.pack(fill="x", padx=20, pady=(0, 10))
-        self.region_status = tk.Label(region_row, text="No scan area selected", bg="#090c12", fg="#f6bd60", font=("Segoe UI", 9))
+        self.region_status = tk.Label(region_row, text="Waiting for the Dark War window", bg="#090c12", fg="#f6bd60", font=("Segoe UI", 9))
         self.region_status.pack(side="left")
-        ttk.Button(region_row, text="Select scan area", style="Secondary.TButton", command=self.select_region).pack(side="right")
+        ttk.Button(region_row, text="Refresh full game window", style="Secondary.TButton", command=self.use_full_game_window).pack(side="right")
         columns = ("rank", "name", "tag", "value", "level", "role", "confidence")
         frame = tk.Frame(self.window, bg="#10151e", highlightbackground="#2a3545", highlightthickness=1)
         frame.pack(fill="both", expand=True, padx=20, pady=(0, 14))
         self.table = ttk.Treeview(frame, columns=columns, show="headings", selectmode="browse")
         value_heading = "Watchtower" if self.scan_type == "state_player_level" else "CP / Kills"
-        headings = {"rank": "Rank", "name": "Name", "tag": "Tag", "value": value_heading, "level": "HQ", "role": "Role", "confidence": "Confidence"}
+        level_heading = "Watchtower" if self.scan_type == "alliance_members" else "HQ"
+        headings = {"rank": "Rank", "name": "Name", "tag": "Tag", "value": value_heading, "level": level_heading, "role": "Role", "confidence": "Confidence"}
         widths = {"rank": 55, "name": 235, "tag": 80, "value": 130, "level": 55, "role": 60, "confidence": 85}
         for column in columns:
             self.table.heading(column, text=headings[column])
@@ -268,6 +269,20 @@ class ScanDialog:
             self.selector.close()
         self.selector = RegionSelector(self.window, image, bounds, self.set_region)
 
+    def use_full_game_window(self):
+        if self.stop_event.is_set():
+            return
+        self.pause_event.set()
+        self.status.configure(text="Finding the full Dark War window…")
+        self.status_dot.configure(fg="#f6bd60")
+        try:
+            image, _bounds = capture_darkwar_window_with_bounds()
+        except Exception as error:
+            self.status.configure(text=str(error))
+            self.status_dot.configure(fg="#ff6b73")
+            return
+        self.set_region((0, 0, image.width, image.height), image.size)
+
     def set_region(self, region: tuple[int, int, int, int], image_size: tuple[int, int]):
         self.region = region
         self.last_signature = None
@@ -346,8 +361,8 @@ class ScanDialog:
             return
         row["name"] = name.strip()
         row["confidence"] = 1.0
-        field = "power" if self.scan_type == "alliance_members" else "value"
-        value_label = "Watchtower level" if self.scan_type == "state_player_level" else "CP / kills"
+        field = "level" if self.scan_type == "alliance_members" else "value"
+        value_label = "Watchtower level" if self.scan_type in {"alliance_members", "state_player_level"} else "CP / kills"
         value = simpledialog.askinteger("Edit OCR row", value_label, initialvalue=int(row.get(field) or 0), minvalue=0, parent=self.window)
         if value is None:
             return

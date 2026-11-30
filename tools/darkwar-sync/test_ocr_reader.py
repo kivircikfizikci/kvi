@@ -21,7 +21,7 @@ class OcrReaderTests(unittest.TestCase):
             "confidence": 0.99, "screenY": 124.0,
         }])
 
-    def test_member_card_splits_level_and_power(self):
+    def test_member_card_reads_watchtower_without_power_or_rank(self):
         rows = parse_member_tokens([
             token("R3", 120, 420, 150, 447),
             token("kivircikfizikci", 275, 470, 380, 489),
@@ -30,8 +30,8 @@ class OcrReaderTests(unittest.TestCase):
         ], (800, 842))
         self.assertEqual(rows[0]["name"], "kivircikfizikci")
         self.assertEqual(rows[0]["level"], 29)
-        self.assertEqual(rows[0]["power"], 141_760_000)
-        self.assertEqual(rows[0]["allianceRank"], "R3")
+        self.assertNotIn("power", rows[0])
+        self.assertNotIn("allianceRank", rows[0])
 
     def test_accumulator_deduplicates_overlapping_frames(self):
         accumulator = OcrAccumulator("state_player_power")
@@ -59,7 +59,7 @@ class OcrReaderTests(unittest.TestCase):
         self.assertEqual(power.rows()[0]["name"], "DanneO681")
         self.assertEqual(registry.locked_names(), ["DanneO681"])
 
-    def test_member_sections_assign_leader_r5_and_section_r4(self):
+    def test_member_screen_does_not_assign_ranks(self):
         rows = parse_member_tokens([
             token("KassAndEffect304", 330, 145, 470, 168),
             token("A2683.9M", 355, 170, 445, 191),
@@ -68,8 +68,8 @@ class OcrReaderTests(unittest.TestCase):
             token("A28128.96M", 470, 452, 565, 473),
         ], (832, 944))
         indexed = {row["name"]: row for row in rows}
-        self.assertEqual(indexed["KassAndEffect304"]["allianceRank"], "R5")
-        self.assertEqual(indexed["DanneO681"]["allianceRank"], "R4")
+        self.assertNotIn("allianceRank", indexed["KassAndEffect304"])
+        self.assertNotIn("allianceRank", indexed["DanneO681"])
 
     def test_alliance_identity_parses_tag_and_name(self):
         rows = parse_alliance_info_tokens([
@@ -90,7 +90,7 @@ class OcrReaderTests(unittest.TestCase):
         result = build_game_data({
             "alliance_info": [{"name": "ASYLUM", "tag": "ASM", "confidence": 0.99}],
             "alliance_members": [{"name": "RockLets", "power": 309_210_264, "level": 30, "allianceRank": "R4"}],
-            "alliance_power": [{"name": "RockLets", "value": 309_212_454, "rank": 1}],
+            "alliance_power": [{"name": "RockLets", "value": 309_212_454, "rank": 1, "allianceRank": "R4"}],
             "alliance_kills": [{"name": "RockLets", "value": 7_252_198, "rank": 1}],
             "state_player_power": [{"name": "RockLets", "tag": "ASM", "value": 309_210_264, "rank": 1}],
             "state_player_kills": [{"name": "RockLets", "tag": "ASM", "value": 7_252_198, "rank": 1}],
@@ -112,7 +112,7 @@ class OcrReaderTests(unittest.TestCase):
     def test_game_data_joins_confusable_names_across_metrics(self):
         result = build_game_data({
             "alliance_members": [{"name": "DanneO681", "power": 128_960_000, "level": 28, "allianceRank": "R4", "confidence": 1.0}],
-            "alliance_power": [{"name": "Danne0681", "value": 128_960_000, "rank": 1, "confidence": 0.97}],
+            "alliance_power": [{"name": "Danne0681", "value": 128_960_000, "rank": 1, "allianceRank": "R4", "confidence": 0.97}],
             "alliance_kills": [{"name": "Danne068l", "value": 2_500_000, "rank": 1, "confidence": 0.95}],
         })
         self.assertEqual(len(result["players"]), 1)
