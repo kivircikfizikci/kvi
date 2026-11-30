@@ -9,6 +9,7 @@ import unicodedata
 
 from PIL import Image, ImageGrab
 from rapidocr import RapidOCR
+from rapidocr.utils.typings import LangRec, ModelType, OCRVersion
 import win32api
 import win32con
 import win32gui
@@ -68,7 +69,14 @@ def ocr_engine() -> RapidOCR:
     global _engine
     with _engine_lock:
         if _engine is None:
-            _engine = RapidOCR()
+            # Dark War names commonly mix Latin and Hangul. The default
+            # Chinese recognizer can detect a Korean name box but returns no
+            # text for it; the Korean v4 mobile model reads both scripts.
+            _engine = RapidOCR(params={
+                "Rec.lang_type": LangRec.KOREAN,
+                "Rec.ocr_version": OCRVersion.PPOCRV4,
+                "Rec.model_type": ModelType.MOBILE,
+            })
     return _engine
 
 

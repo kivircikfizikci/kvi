@@ -6,6 +6,14 @@ from PyInstaller.utils.hooks import collect_dynamic_libs
 datas = []
 binaries = []
 datas += collect_data_files('rapidocr')
+# Keep only the detector and the Latin/Hangul recognizer used by the app.
+# Bundling every optional language model would exceed GitHub's file limit.
+allowed_models = {'PP-OCRv6_det_small.onnx', 'korean_PP-OCRv4_rec_mobile.onnx'}
+datas = [
+    entry for entry in datas
+    if not entry[0].lower().endswith('.onnx')
+    or os.path.basename(entry[0]) in allowed_models
+]
 binaries += collect_dynamic_libs('onnxruntime')
 
 
@@ -28,6 +36,9 @@ a.binaries = [
     entry for entry in a.binaries
     if 'opencv_videoio_ffmpeg' not in entry[0].lower()
     and '_avif' not in entry[0].lower()
+    and '_imagingft' not in entry[0].lower()
+    and '_imagingcms' not in entry[0].lower()
+    and '_webp' not in entry[0].lower()
 ]
 pyz = PYZ(a.pure)
 
