@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import queue
 import threading
+import time
 import tkinter as tk
 from tkinter import messagebox, simpledialog, ttk
 import webbrowser
@@ -138,7 +139,9 @@ class ScanDialog:
         self.registry = registry
         self.accumulator = OcrAccumulator(scan_type, seed, registry)
         self.events: queue.Queue[tuple[str, object]] = queue.Queue()
+        self.frame_queue: queue.Queue[Image.Image] = queue.Queue(maxsize=1)
         self.stop_event, self.scanning, self.frames = threading.Event(), True, 0
+        self.captures = 0
         self.region: tuple[int, int, int, int] | None = None
         self.pause_event = threading.Event()
         self.pause_event.set()
@@ -153,7 +156,8 @@ class ScanDialog:
         self.window.transient(owner.root)
         self.build_ui()
         self.window.after(120, self.poll)
-        threading.Thread(target=self.scan_loop, daemon=True).start()
+        threading.Thread(target=self.capture_loop, daemon=True).start()
+        threading.Thread(target=self.ocr_loop, daemon=True).start()
         self.window.after(300, self.select_region)
 
     def build_ui(self):
@@ -201,22 +205,40 @@ class ScanDialog:
         self.approve_button.pack(side="right")
         ttk.Button(actions, text="Discard", style="Secondary.TButton", command=self.discard).pack(side="right", padx=(0, 10))
 
-    def scan_loop(self):
+    def capture_loop(self):
         while not self.stop_event.is_set():
+            started = time.perf_counter()
             if self.pause_event.is_set() or self.region is None:
-                if self.stop_event.wait(0.15):
+                if self.stop_event.wait(0.05):
                     break
                 continue
             try:
                 image = capture_darkwar_window(self.region)
+                self.captures += 1
                 signature = image.resize((24, 24), Image.Resampling.BILINEAR).convert("L").tobytes()
                 if self.last_signature is not None:
                     difference = sum(abs(left - right) for left, right in zip(signature, self.last_signature)) / len(signature)
                     if difference < 2.0:
-                        if self.stop_event.wait(0.20):
-                            break
+                        self.stop_event.wait(max(0.0, 0.20 - (time.perf_counter() - started)))
                         continue
                 self.last_signature = signature
+                if self.frame_queue.full():
+                    try:
+                        self.frame_queue.get_nowait()
+                    except queue.Empty:
+                        pass
+                self.frame_queue.put_nowait(image)
+            except Exception as error:
+                self.events.put(("error", str(error)))
+            self.stop_event.wait(max(0.0, 0.20 - (time.perf_counter() - started)))
+
+    def ocr_loop(self):
+        while not self.stop_event.is_set():
+            try:
+                image = self.frame_queue.get(timeout=0.20)
+            except queue.Empty:
+                continue
+            try:
                 rows = parse_image(image, self.scan_type)
                 self.accumulator.add(rows)
                 self.frames += 1
@@ -227,8 +249,6 @@ class ScanDialog:
                     break
             except Exception as error:
                 self.events.put(("error", str(error)))
-            if self.stop_event.wait(0.25):
-                break
         self.events.put(("stopped", self.accumulator.rows()))
 
     def select_region(self):
@@ -251,6 +271,11 @@ class ScanDialog:
     def set_region(self, region: tuple[int, int, int, int], image_size: tuple[int, int]):
         self.region = region
         self.last_signature = None
+        while not self.frame_queue.empty():
+            try:
+                self.frame_queue.get_nowait()
+            except queue.Empty:
+                break
         left, top, right, bottom = region
         self.region_status.configure(
             text=f"Scan area: {right - left} × {bottom - top} at {left},{top} · game {image_size[0]} × {image_size[1]}",
@@ -267,7 +292,7 @@ class ScanDialog:
                 if kind == "rows":
                     rows = value if isinstance(value, list) else []
                     self.refresh_table(rows)
-                    self.status.configure(text=f"Scanning Dark War · {self.frames} frames processed")
+                    self.status.configure(text=f"Capturing at 5 FPS · {self.frames} changed frames recognized · {self.captures} captures")
                     self.status_dot.configure(fg="#62a5ff")
                 elif kind == "error":
                     self.status.configure(text=str(value))
