@@ -1,6 +1,11 @@
 export const siteUpdates = [
   {
     date: "2026-12-01",
+    title: "Find my position in Hive Planner",
+    summary: "Every signed-in alliance member can locate their own name and coordinates on the hive map with one click.",
+  },
+  {
+    date: "2026-12-01",
     title: "Alliance member requests",
     summary: "Every signed-in alliance member can now submit a request in Officer Notes. R4/R5 officers still manage status, edits and deletion.",
   },

@@ -14,6 +14,23 @@
   background: #68717a;
   border-radius: 2px;
 }
+.hive-find-me {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--line);
+  background: #0e141d;
+}
+.hive-find-me .btn {
+  width: 100%;
+}
+.hive-find-me small {
+  display: block;
+  margin-top: 5px;
+  color: #8391a3;
+  font-size: .68rem;
+}
+.hive-find-me .hive-warning {
+  margin: 6px 0 0;
+}
 .hive-controls {
   display: grid;
   gap: 9px;

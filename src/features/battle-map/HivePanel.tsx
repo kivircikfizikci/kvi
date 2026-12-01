@@ -1,8 +1,9 @@
-import { Box, Lock, MapPin, Move, Scan, Trash2, Undo2, Unlock, WandSparkles } from 'lucide-react'
+import { Box, LocateFixed, Lock, MapPin, Move, Scan, Trash2, Undo2, Unlock, WandSparkles } from 'lucide-react'
 import { Button, NativeSelect } from '../../components/ui'
 import type { HiveLayout } from '../../types'
 import { formatPower } from '../../utils/format'
 import { MAX_PLAYERS } from '../players/constants'
+import type { HiveMemberIdentity } from './hiveFindMe'
 import { chamberBounds, shelterBounds } from './hiveLayout'
 import { intersectsShieldZone } from './shieldZone'
 import type { useHivePlanner } from './useHivePlanner'
@@ -15,9 +16,12 @@ const layouts = [
   { value: 'rings', label: 'Concentric rings', description: 'Square rings around Frankenstein with two tiles between rings.' },
 ] as const
 
-export function HivePanel({ hive, focus }: {
+export function HivePanel({ hive, focus, member, onFindMe, findMessage }: {
   hive: ReturnType<typeof useHivePlanner>
-  focus: (point: { x: number; y: number }) => void
+  focus: (point: { x: number; y: number }, minZoom?: number) => void
+  member?: HiveMemberIdentity
+  onFindMe: () => void
+  findMessage?: string
 }) {
   const { bounds, chamber, layout } = hive.settings
   const players = new Map(hive.roster.map(player => [player.id, player]))
@@ -28,6 +32,11 @@ export function HivePanel({ hive, focus }: {
       <h2>Hive Planner</h2>
       <span>Frankenstein placements · {hive.placements.length}/{Math.min(hive.roster.length, MAX_PLAYERS)} members</span>
     </header>
+    <section className="hive-find-me">
+      <Button variant="secondary" disabled={!member} onClick={onFindMe}><LocateFixed />Find my position</Button>
+      <small>{member ? `Locate ${member.name} on the map` : 'Sign in with your alliance User ID to find your position.'}</small>
+      {findMessage && <p className="hive-warning" role="status">{findMessage}</p>}
+    </section>
     <section className="hive-controls">
       <label htmlFor="hive-layout">Layout</label>
       <NativeSelect id="hive-layout" disabled={!hive.editable} value={layout}

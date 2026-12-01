@@ -6,6 +6,7 @@ import type { MapTower } from '../../types'
 import { clampCoordinate, exportCamera, TILE_HEIGHT, TILE_WIDTH, unproject, type Camera, type MapPoint, type Rect } from './mapGeometry'
 import { renderBattleMap } from './mapRenderer'
 import { BlackGoldBattlefield } from './BlackGoldBattlefield'
+import { capturedPositionForMember, hivePlacementForMember, type HiveMemberIdentity } from './hiveFindMe'
 import { useMapPinch, zoomMapBetween } from './useMapPinch'
 import { useHivePlanner } from './useHivePlanner'
 import { HivePanel } from './HivePanel'
@@ -30,7 +31,9 @@ function fitHive(bounds: Rect, width: number, height: number): Camera {
   }
 }
 
-function GameMap({ hiveMode, canEdit }: { hiveMode: boolean; canEdit: boolean }) {
+function GameMap({ hiveMode, canEdit, currentMember }: {
+  hiveMode: boolean; canEdit: boolean; currentMember?: HiveMemberIdentity
+}) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const wrapRef = useRef<HTMLDivElement>(null)
   const drag = useRef<{
@@ -49,6 +52,8 @@ function GameMap({ hiveMode, canEdit }: { hiveMode: boolean; canEdit: boolean })
   const hive = useHivePlanner(canEdit, hiveMode)
   const [towers, setTowers] = useState<MapTower[]>([])
   const [selectedId, setSelectedId] = useState<string>()
+  const [myPosition, setMyPosition] = useState<MapTower>()
+  const [findMessage, setFindMessage] = useState<string>()
   const [loaded, setLoaded] = useState(false)
   const [failed, setFailed] = useState(false)
   const hiveTowers = useMemo(() => {
@@ -59,12 +64,14 @@ function GameMap({ hiveMode, canEdit }: { hiveMode: boolean; canEdit: boolean })
       color: placement.manual ? '#f1b968' : '#67c5ea', createdAt: '', updatedAt: '',
     }))
   }, [hive.placements, hive.roster])
-  const visibleTowers = hiveMode ? hiveTowers : towers
+  const visibleTowers = hiveMode
+    ? myPosition && !hive.placements.some(placement => placement.playerId === myPosition.id)
+      ? [...hiveTowers, myPosition] : hiveTowers
+    : towers
   const selected = hiveMode ? hive.selectedId : selectedId
   const { bounds, chamber } = hive.settings
 
   useEffect(() => {
-    if (hiveMode) return
     let active = true
     const load = async () => {
       const [profile, roster] = await Promise.all([
@@ -266,6 +273,33 @@ function GameMap({ hiveMode, canEdit }: { hiveMode: boolean; canEdit: boolean })
       exportCamera(towers, size.width, size.height))
   }
 
+  function focusPoint(point: MapPoint, minZoom = .22) {
+    setCamera(current => ({
+      x: clampCenter(point.x), y: clampCenter(point.y),
+      zoom: Math.max(current.zoom, minZoom),
+    }))
+  }
+
+  function findMyPosition() {
+    const mine = hivePlacementForMember(hive.placements, currentMember)
+    if (mine) {
+      setMyPosition(undefined)
+      hive.setSelectedId(mine.playerId)
+      focusPoint(mine, .38)
+      setFindMessage(undefined)
+      return
+    }
+    const captured = capturedPositionForMember(towers, currentMember)
+    if (captured) {
+      setMyPosition(captured)
+      hive.setSelectedId(captured.id)
+      focusPoint(captured, .38)
+      setFindMessage(undefined)
+      return
+    }
+    setFindMessage('No planned shelter or captured position is available for your account yet.')
+  }
+
   function exportPng() {
     const canvas = document.createElement('canvas')
     canvas.width = 1800
@@ -288,8 +322,8 @@ function GameMap({ hiveMode, canEdit }: { hiveMode: boolean; canEdit: boolean })
   }
 
   return <main className={`battle-shell${hiveMode ? ' hive-shell' : ''}`}>
-    {hiveMode ? <HivePanel hive={hive}
-      focus={point => setCamera(current => ({ ...point, zoom: Math.max(current.zoom, .22) }))} /> :
+    {hiveMode ? <HivePanel hive={hive} member={currentMember} findMessage={findMessage}
+      onFindMe={findMyPosition} focus={focusPoint} /> :
     <aside className="map-sidebar">
       <header><h2>Game Map</h2><span>Last captured alliance positions</span></header>
       <div className="shield-zone-key"><i />Gray zone · Shields unavailable</div>
@@ -338,7 +372,9 @@ function GameMap({ hiveMode, canEdit }: { hiveMode: boolean; canEdit: boolean })
   </main>
 }
 
-export function BattleMap({ canEdit = true }: { canEdit?: boolean }) {
+export function BattleMap({ canEdit = true, currentMember }: {
+  canEdit?: boolean; currentMember?: HiveMemberIdentity
+}) {
   const [battlefield, setBattlefield] = useState<'game' | 'hive' | 'black-gold'>('game')
   return <div className="battle-map-page">
     <nav className="battlefield-switch" aria-label="Battlefield type">
@@ -347,6 +383,6 @@ export function BattleMap({ canEdit = true }: { canEdit?: boolean }) {
       <button className={battlefield === 'black-gold' ? 'active' : ''} onClick={() => setBattlefield('black-gold')}>Black Gold Battlefield</button>
     </nav>
     {battlefield === 'black-gold' ? <BlackGoldBattlefield canEdit={canEdit} /> :
-      <GameMap key={battlefield} hiveMode={battlefield === 'hive'} canEdit={canEdit} />}
+      <GameMap key={battlefield} hiveMode={battlefield === 'hive'} canEdit={canEdit} currentMember={currentMember} />}
   </div>
 }

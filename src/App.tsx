@@ -499,6 +499,15 @@ export default function App() {
     sessionLabel = signedIn
       ? `${canEdit && officerPlayer ? officerPlayer.name : cloud.label} · ${cloud.role.toUpperCase()}`
       : "Visitor · State only";
+  const loginUid = readAuth("kvi-cloud-user-uid") ?? "";
+  const currentMember = signedIn
+    ? players.find((player) => player.uid === loginUid || player.id === loginUid) ??
+      players.find((player) => player.name === cloud.label) ??
+      (canEdit ? officerPlayer : undefined) ??
+      (loginUid || cloud.label !== "Visitor"
+        ? { id: loginUid || cloud.label, uid: loginUid || undefined, name: cloud.label }
+        : undefined)
+    : undefined;
   return (
     <DndContext
       sensors={sensors}
@@ -718,7 +727,7 @@ export default function App() {
             </DragOverlay>
           </>
         ) : activeModule === "battle-map" ? (
-          <BattleMap canEdit={canEdit} />
+          <BattleMap canEdit={canEdit} currentMember={currentMember} />
         ) : activeModule === "state" ? (
           <StateHub signedIn={signedIn} />
         ) : activeModule === "officer-notes" ? (
