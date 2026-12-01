@@ -1,6 +1,11 @@
 export const siteUpdates = [
   {
     date: "2026-12-01",
+    title: "Member profiles and guestbooks",
+    summary: "Signed-in members can view their statistics and history, keep private notes, and write or vote in alliance guestbooks.",
+  },
+  {
+    date: "2026-12-01",
     title: "Find my position in Hive Planner",
     summary: "Every signed-in alliance member can locate their own name and coordinates on the hive map with one click.",
   },

@@ -23,6 +23,7 @@ import {
   Shield,
   Trash2,
   UserRoundCheck,
+  UserRound,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Badge, Button, Input, NativeSelect } from "./components/ui";
@@ -47,6 +48,8 @@ import { AllianceHub } from "./features/alliance/AllianceHub";
 import { OfficerNotes } from "./features/officer-notes/OfficerNotes";
 import { officerNotesAccess } from "./features/officer-notes/permissions";
 import { StateHub } from "./features/state/StateHub";
+import { MemberProfile } from "./features/profile/MemberProfile";
+import "./features/profile/profile-nav.css";
 import {
   applyCloudSnapshot,
   applyPublicState,
@@ -115,7 +118,7 @@ export default function App() {
   const moveParticipant = usePlannerStore((s) => s.moveParticipant);
   const reorder = usePlannerStore((s) => s.reorderRally);
   const updateRoundTime = usePlannerStore((s) => s.updateRoundTime);
-  const [activeModule, setActiveModule] = useState<PlannerModuleId>(() =>
+  const [activeModule, setActiveModule] = useState<PlannerModuleId | "member-profile">(() =>
     initialModule(window.location.search),
   );
   const [round, setRound] = useState<RoundId>(1);
@@ -253,7 +256,7 @@ export default function App() {
     };
   }, [loaded, setCloudCanEdit]);
   useEffect(() => {
-    if (!(canEdit || notesAccess.canRequest) || !cloud.token) return;
+    if (!canEdit || !cloud.token) return;
     let active = true;
     let timer: number | undefined;
     let saving = false;
@@ -304,7 +307,7 @@ export default function App() {
       window.removeEventListener("planner-local-change", save);
       window.clearTimeout(timer);
     };
-  }, [canEdit, notesAccess.canRequest, cloud.token, setError]);
+  }, [canEdit, cloud.token, setError]);
   const login = async (uid: string, remember: boolean) => {
     setCloud((value) => ({ ...value, submitting: true, error: null }));
     try {
@@ -554,10 +557,14 @@ export default function App() {
           </nav>
           <WorldClocks />
           <div className="navbar-session">
-            <Badge tone={canEdit ? "green" : signedIn ? "blue" : "muted"}>
-              <Cloud />
-              {sessionLabel}
-            </Badge>
+            {signedIn ? (
+              <button className={`session-profile-button ${activeModule === "member-profile" ? "active" : ""}`} type="button" onClick={() => setActiveModule("member-profile")} title="Open my profile">
+                <UserRound />
+                {sessionLabel}
+              </button>
+            ) : (
+              <Badge tone="muted"><Cloud />{sessionLabel}</Badge>
+            )}
             {canEdit && activeModule === "alliance" && (
               <Button
                 variant="secondary"
@@ -595,7 +602,9 @@ export default function App() {
             </button>
           </div>
         )}
-        {activeModule === "rally-planner" ? (
+        {activeModule === "member-profile" && signedIn ? (
+          <MemberProfile token={cloud.token} currentUid={loginUid} players={players} onBack={() => openModule("alliance")} />
+        ) : activeModule === "rally-planner" ? (
           <>
             <div className="mobile-tabs">
               <button className="active">Roster & plan</button>
@@ -735,6 +744,7 @@ export default function App() {
             canEdit={notesAccess.canEdit}
             canRequest={notesAccess.canRequest}
             author={`${officerPlayer?.name ?? cloud.label} (${cloud.role.toUpperCase()})`}
+            token={cloud.token}
           />
         ) : (
           <AllianceHub
