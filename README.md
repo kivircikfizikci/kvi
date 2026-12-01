@@ -8,7 +8,7 @@ An expandable, local-first planning and organization suite for Dark War: Surviva
 - **State** — public player and alliance rankings, with power charts for signed-in members.
 - **Rally Planner** — player roster, two-round Frankenstein rally planning, validation and optimization.
 - **Battle Map** — captured alliance positions on Game Map and timed Black Gold Battlefield plans for Team A and Team B.
-- **Officer Notes** — shared requests and site updates.
+- **Officer Notes** — shared requests from every alliance member, with status managed by R4/R5 officers, and site updates.
 
 New tools are registered in `src/app/moduleRegistry.ts`. Each feature owns its UI and domain logic under `src/features/<module>`, keeping the application shell independent from individual event mechanics.
 

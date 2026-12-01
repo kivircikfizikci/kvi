@@ -1,6 +1,11 @@
 export const siteUpdates = [
   {
     date: "2026-12-01",
+    title: "Alliance member requests",
+    summary: "Every signed-in alliance member can now submit a request in Officer Notes. R4/R5 officers still manage status, edits and deletion.",
+  },
+  {
+    date: "2026-12-01",
     title: "Game Map territory points",
     summary: "Game Map now includes the measured Level 1 Village and Level 2 Town locations for State 716.",
   },

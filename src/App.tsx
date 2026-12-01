@@ -45,6 +45,7 @@ import {
 } from "./app/moduleRegistry";
 import { AllianceHub } from "./features/alliance/AllianceHub";
 import { OfficerNotes } from "./features/officer-notes/OfficerNotes";
+import { officerNotesAccess } from "./features/officer-notes/permissions";
 import { StateHub } from "./features/state/StateHub";
 import {
   applyCloudSnapshot,
@@ -135,6 +136,7 @@ export default function App() {
     hasData: false,
     error: null,
   });
+  const notesAccess = officerNotesAccess(cloud.role, Boolean(cloud.token));
   const exportRef = useRef<HTMLDivElement>(null);
   const localSnapshotRef = useRef<CloudSnapshot | null>(null);
   const revisionRef = useRef(0);
@@ -251,7 +253,7 @@ export default function App() {
     };
   }, [loaded, setCloudCanEdit]);
   useEffect(() => {
-    if (!canEdit || !cloud.token) return;
+    if (!(canEdit || notesAccess.canRequest) || !cloud.token) return;
     let active = true;
     let timer: number | undefined;
     let saving = false;
@@ -302,7 +304,7 @@ export default function App() {
       window.removeEventListener("planner-local-change", save);
       window.clearTimeout(timer);
     };
-  }, [canEdit, cloud.token, setError]);
+  }, [canEdit, notesAccess.canRequest, cloud.token, setError]);
   const login = async (uid: string, remember: boolean) => {
     setCloud((value) => ({ ...value, submitting: true, error: null }));
     try {
@@ -721,7 +723,8 @@ export default function App() {
           <StateHub signedIn={signedIn} />
         ) : activeModule === "officer-notes" ? (
           <OfficerNotes
-            canEdit={canEdit}
+            canEdit={notesAccess.canEdit}
+            canRequest={notesAccess.canRequest}
             author={`${officerPlayer?.name ?? cloud.label} (${cloud.role.toUpperCase()})`}
           />
         ) : (
