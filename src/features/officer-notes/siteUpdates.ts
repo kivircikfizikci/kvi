@@ -1,5 +1,10 @@
 export const siteUpdates = [
   {
+    date: "2026-12-02",
+    title: "State CP capture validation",
+    summary: "State player power now requires the real CP ranking structure, including HQ level, so unrelated power rankings cannot replace it.",
+  },
+  {
     date: "2026-12-01",
     title: "Member profiles and guestbooks",
     summary: "Signed-in members can view their statistics and history, keep private notes, and write or vote in alliance guestbooks.",

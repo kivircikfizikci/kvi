@@ -539,6 +539,28 @@ def local_country_by_uid() -> dict[str, str]:
         return {}
 
 
+def is_state_player_power_ranking(rows) -> bool:
+    """State CP rows always carry both total power and HQ level.
+
+    Other ranking endpoints also return ``serverRanking`` with a ``power``
+    field, so accepting that shape alone can silently replace State CP with a
+    hero/event leaderboard.
+    """
+    if not isinstance(rows, list) or not rows:
+        return False
+    valid = [
+        row for row in rows
+        if isinstance(row, dict)
+        and row.get("uid")
+        and row.get("name")
+        and row.get("rank") is not None
+        and row.get("power") is not None
+        and row.get("lv") is not None
+    ]
+    ranks = {row.get("rank") for row in valid}
+    return len(valid) == len(rows) and len(ranks) == len(rows)
+
+
 def classify_response_payload(responses: dict, payload: dict):
     member_rows = payload.get("list")
     if isinstance(member_rows, list) and any(isinstance(row, dict) and row.get("uid") and row.get("name") and row.get("rank") is not None and (row.get("power") is not None or row.get("mainCityLv") is not None) for row in member_rows):
@@ -548,7 +570,7 @@ def classify_response_payload(responses: dict, payload: dict):
         if any(isinstance(row, dict) and row.get("armyKill") is not None for row in server_rows):
             responses["server.rank:3"] = payload
             responses["kill.rank"] = payload
-        if any(isinstance(row, dict) and row.get("power") is not None for row in server_rows):
+        if is_state_player_power_ranking(server_rows):
             responses["server.rank"] = payload
             responses["server.rank:4"] = payload
     alliance_rows = payload.get("allianceRanking")
@@ -699,7 +721,7 @@ def extract_game_data(pcap: Path, allow_partial: bool = False, analysis_archive:
     server_kill_payload = responses.get("kill.rank") or responses.get("server.rank:3", {})
     server_rows = server_payload.get("serverRanking", []) if isinstance(server_payload, dict) else []
     server_kill_rows = server_kill_payload.get("serverRanking", []) if isinstance(server_kill_payload, dict) else []
-    if server_rows and not any(isinstance(row, dict) and row.get("power") is not None for row in server_rows):
+    if server_rows and not is_state_player_power_ranking(server_rows):
         server_rows = []
     server_kills = {str(row.get("uid") or ""): int(row.get("armyKill") or 0) for row in server_kill_rows}
     if server_rows or alliance_rows:
