@@ -45,7 +45,7 @@ export function MemberProfile({token,currentUid,players,onBack}:{token:string;cu
     {!player?<section className="profile-panel profile-empty">This profile is not available in the current alliance roster.</section>:<>
       <section className="profile-hero">
         <div className="profile-avatar"><UserRound/></div>
-        <div><p className="eyebrow">Alliance member profile</p><h2>{player.name}</h2><p>{player.allianceRank??'Member'} · UID {player.uid}</p></div>
+        <div><p className="eyebrow">Alliance member profile</p><h2>{player.name}</h2><p>{player.allianceRank??'Member'}</p></div>
         {isOwn&&<span className="profile-own"><Shield/>Your profile</span>}
       </section>
       <section className="profile-stat-grid">
