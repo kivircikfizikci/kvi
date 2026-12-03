@@ -45,6 +45,20 @@ describe("Black Gold opening and timeline", () => {
     );
   });
 
+  it.each(["south-west", "north-east"] as const)("moves refinery holders to their oil objective from the %s base", ownBase => {
+    const initial = createPlan();
+    const team = { ...initial, ownBase };
+    const assignment = team.strategy.find(item => !item.centerCrew && !item.buildingId)!;
+    const opening = blackGoldPlanAt(team, 0).find(row => row.slot.id === assignment.participantId)!;
+    const objectives = blackGoldPlanAt(team, BGB_PHASES[1].minute);
+    const holder = objectives.find(row => row.slot.id === assignment.participantId)!;
+
+    expect(holder.task).toContain("Oil Refinery");
+    expect(holder.point).toBeDefined();
+    expect(holder.point).not.toEqual(opening.point);
+    expect(holder.route).toEqual({ from: opening.point, to: holder.point });
+  });
+
   it("preserves locked opening positions inside the landing zone", () => {
     const participants = members.map(item => item.id === "0" ? { ...item, x: 16, y: 83, positionLocked: true } : item);
     const plan = generateBlackGoldOpening({ ...createPlan(), participants }, item => 1000 - Number(item.id));

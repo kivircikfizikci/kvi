@@ -272,6 +272,13 @@ function placementsAt(team: BlackGoldTeam, minute: number) {
         task: `${minute < timing.center - 3 ? job.buildingAction : "Hold or reinforce"} ${blackGoldObjectiveName(job.buildingId)}${minute < timing.center - 3 ? " on unlock" : ""}`,
       };
     }
+    if (minute >= timing.objectives) {
+      return {
+        slot,
+        target: objectives.get(job.refineryId),
+        task: hold,
+      };
+    }
     return { slot, task: hold };
   });
   const placed = orders.filter(order => !order.target).map(order => order.slot);
