@@ -18,10 +18,12 @@ Country is stored for future use but is not currently displayed. Gender is game-
 4. Return to the helper or the planner and click **Finish & save JSON**.
 5. Review UID matches, then apply the update.
 
-The helper captures at the Windows NIC layer so large 150-player State
-responses remain contiguous. The results panel also reports missing server
-bytes when Windows delivers an incomplete TCP stream. Complete categories are
-still saved safely; only red categories need to be retried.
+The helper uses passive WinDivert sniffing as its primary full-duplex source
+for large 150-player State responses. PktMon and raw IP captures remain active
+as diagnostic fallbacks. The helper never modifies or blocks game packets.
+The results panel also reports missing server bytes when every available source
+contains an incomplete TCP stream. Complete categories are still saved safely;
+only red categories need to be retried.
 
 Every capture writes `KVI-Game-Data-*.json` to `Desktop\KVI Dark War Sync`, even when one of the requested game screens was not captured. If the browser reports `Failed to fetch`, use **Load saved game data** and choose that JSON file. Partial files containing State data can also be imported without changing the Alliance roster.
 

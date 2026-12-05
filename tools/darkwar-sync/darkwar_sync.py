@@ -25,6 +25,7 @@ import webbrowser
 import urllib.request
 
 from Crypto.Cipher import AES
+import pydivert
 import zstandard as zstd
 
 
@@ -341,6 +342,73 @@ class RawIpCapture:
         return len(packets)
 
 
+class WinDivertCapture:
+    """Passive full-duplex capture below Windows TCP offload/RSC."""
+
+    def __init__(self, path: Path):
+        self.path = path
+        self.running = False
+        self.handle = None
+        self.thread = None
+        self.packets: list[tuple[int, bytes]] = []
+        self.total_bytes = 0
+        self.lock = threading.Lock()
+        self.error = ""
+
+    def start(self) -> bool:
+        self.packets = []
+        self.total_bytes = 0
+        self.error = ""
+        try:
+            self.handle = pydivert.WinDivert(
+                f"ip and tcp and (tcp.SrcPort == {GAME_PORT} or tcp.DstPort == {GAME_PORT})",
+                flags=pydivert.Flag.SNIFF,
+            )
+            self.handle.open()
+        except Exception as error:
+            self.error = str(error)
+            self.handle = None
+            return False
+        self.running = True
+        self.thread = threading.Thread(target=self._read, daemon=True)
+        self.thread.start()
+        return True
+
+    def _read(self):
+        while self.running and self.handle is not None:
+            try:
+                packet = self.handle.recv()
+            except Exception as error:
+                if self.running:
+                    self.error = str(error)
+                return
+            raw = bytes(packet.raw)
+            if len(raw) < 20 or raw[0] >> 4 != 4 or raw[9] != 6:
+                continue
+            with self.lock:
+                if self.total_bytes + len(raw) > 128 * 1024 * 1024:
+                    continue
+                self.packets.append((time.time_ns() // 1000, raw))
+                self.total_bytes += len(raw)
+
+    def stop(self) -> int:
+        self.running = False
+        if self.handle is not None:
+            try:
+                self.handle.close()
+            except Exception:
+                pass
+            self.handle = None
+        if self.thread is not None:
+            self.thread.join(timeout=2)
+            self.thread = None
+        with self.lock:
+            packets = list(self.packets)
+        if packets:
+            write_raw_ip_pcapng(self.path, packets)
+        return len(packets)
+
+
 def pcapng_packets(path: Path):
     data, offset, endian = path.read_bytes(), 0, "<"
     while offset + 12 <= len(data):
@@ -452,7 +520,13 @@ def tcp_sequence_gap_stats(segments: list[tuple[int, bytes]]) -> dict[str, int]:
             gap_bytes += gap
             largest_gap = max(largest_gap, gap)
         cursor = max(cursor, sequence + len(payload))
-    return {"count": gap_count, "bytes": gap_bytes, "largest": largest_gap}
+    return {
+        "count": gap_count,
+        "bytes": gap_bytes,
+        "largest": largest_gap,
+        "segments": sum(1 for _sequence, payload in segments if payload),
+        "payloadBytes": sum(len(payload) for _sequence, payload in segments),
+    }
 
 
 def tcp_stream_gap_summary(pcap: Path) -> dict[str, dict[str, int]]:
@@ -469,14 +543,16 @@ def tcp_stream_gap_summary(pcap: Path) -> dict[str, dict[str, int]]:
             (source_ip, destination_ip, source_port, destination_port), [],
         ).append((sequence, payload))
     summary = {
-        "server": {"count": 0, "bytes": 0, "largest": 0},
-        "client": {"count": 0, "bytes": 0, "largest": 0},
+        "server": {"count": 0, "bytes": 0, "largest": 0, "segments": 0, "payloadBytes": 0},
+        "client": {"count": 0, "bytes": 0, "largest": 0, "segments": 0, "payloadBytes": 0},
     }
     for stream_key, segments in grouped.items():
         direction = "server" if stream_key[2] == GAME_PORT else "client"
         stats = tcp_sequence_gap_stats(segments)
         summary[direction]["count"] += stats["count"]
         summary[direction]["bytes"] += stats["bytes"]
+        summary[direction]["segments"] += stats["segments"]
+        summary[direction]["payloadBytes"] += stats["payloadBytes"]
         summary[direction]["largest"] = max(
             summary[direction]["largest"], stats["largest"],
         )
@@ -864,10 +940,12 @@ def merge_game_data_results(sources: list[tuple[str, dict]]) -> dict:
         name: summary.get("tcpStreamGaps", {})
         for name, summary in summaries
     }
-    server_gap_bytes = sum(
+    server_gap_candidates = [
         int(gaps.get("server", {}).get("bytes") or 0)
         for gaps in capture_gaps.values()
-    )
+        if int(gaps.get("server", {}).get("segments") or 0) > 0
+    ]
+    server_gap_bytes = min(server_gap_candidates, default=0)
     result["captureSummary"] = {
         "allianceMembers": len(players),
         "statePlayers": len(player_ranking),
@@ -967,7 +1045,9 @@ class CaptureService:
         self.etl = Path(self.directory.name) / "capture.etl"
         self.pcap = Path(self.directory.name) / "capture.pcapng"
         self.raw_pcap = Path(self.directory.name) / "raw-ip-capture.pcapng"
+        self.divert_pcap = Path(self.directory.name) / "windivert-capture.pcapng"
         self.raw_capture = RawIpCapture(self.raw_pcap)
+        self.divert_capture = WinDivertCapture(self.divert_pcap)
         self.capturing, self.lock = False, threading.Lock()
         self.capture_components = DEFAULT_PKTMON_COMPONENTS
 
@@ -975,11 +1055,16 @@ class CaptureService:
         with self.lock:
             if self.capturing:
                 return
-            for path in (self.etl, self.pcap, self.raw_pcap):
+            for path in (self.etl, self.pcap, self.raw_pcap, self.divert_pcap):
                 if path.exists():
                     path.unlink()
             remove_capture_filter()
             server_addresses = game_server_addresses()
+            divert_started = self.divert_capture.start()
+            if divert_started:
+                print("[WINDIVERT CAPTURE] Passive full-duplex game capture active.", flush=True)
+            else:
+                print(f"[WINDIVERT WARNING] {self.divert_capture.error or 'Capture unavailable'}; using Windows fallbacks.", flush=True)
             raw_sockets = self.raw_capture.start(game_local_addresses(), server_addresses)
             if raw_sockets:
                 print(f"[RAW CAPTURE] Listening on {raw_sockets} game network interface.", flush=True)
@@ -1006,6 +1091,7 @@ class CaptureService:
                     run(pktmon_start_command(self.etl, self.capture_components))
                     print("[CAPTURE MODE] Compatibility fallback", flush=True)
                 except Exception:
+                    self.divert_capture.stop()
                     self.raw_capture.stop()
                     remove_capture_filter()
                     raise
@@ -1015,6 +1101,7 @@ class CaptureService:
 
     def stop(self):
         with self.lock:
+            self.divert_capture.stop()
             self.raw_capture.stop()
             if self.capturing:
                 try:
@@ -1029,6 +1116,7 @@ class CaptureService:
                 raise SyncError("Capture is not running. Click Start capture first.")
             print("[FINALIZING] Waiting for in-flight game responses...", flush=True)
             time.sleep(3)
+            divert_packet_count = self.divert_capture.stop()
             raw_packet_count = self.raw_capture.stop()
             try:
                 run(["pktmon", "stop"])
@@ -1038,11 +1126,16 @@ class CaptureService:
             run(["pktmon", "etl2pcap", str(self.etl), "--out", str(self.pcap)])
             etl_path, pcap_path = save_capture_diagnostics(self.etl, self.pcap)
             raw_pcap_path = save_supplemental_capture(self.raw_pcap, "Raw-IP") if raw_packet_count and self.raw_pcap.is_file() else None
-            print(f"[CAPTURE SOURCE] PktMon + Raw IP · {raw_packet_count} raw packets", flush=True)
+            divert_pcap_path = save_supplemental_capture(self.divert_pcap, "WinDivert") if divert_packet_count and self.divert_pcap.is_file() else None
+            print(f"[CAPTURE SOURCE] WinDivert {divert_packet_count} + PktMon + Raw IP {raw_packet_count} packets", flush=True)
             print(f"[RAW SAVED] {pcap_path}", flush=True)
             try:
                 source_results = []
                 source_archives = {}
+                if divert_pcap_path:
+                    divert_archive = {}
+                    source_results.append(("winDivert", extract_game_data(self.divert_pcap, allow_partial=True, analysis_archive=divert_archive)))
+                    source_archives["winDivert"] = divert_archive
                 pktmon_archive = {}
                 source_results.append(("pktmon", extract_game_data(self.pcap, allow_partial=True, analysis_archive=pktmon_archive)))
                 source_archives["pktmon"] = pktmon_archive
@@ -1051,7 +1144,7 @@ class CaptureService:
                     source_results.append(("rawIp", extract_game_data(self.raw_pcap, allow_partial=True, analysis_archive=raw_archive)))
                     source_archives["rawIp"] = raw_archive
                 result = merge_game_data_results(source_results)
-                result["captureSummary"]["captureMode"] = " ".join(self.capture_components)
+                result["captureSummary"]["captureMode"] = f"{'windivert+' if divert_pcap_path else ''}pktmon-{' '.join(self.capture_components)}"
                 analysis_archive = {
                     "source": "dark-war-decoded-analysis",
                     "capturedAt": result["capturedAt"],
@@ -1073,6 +1166,8 @@ class CaptureService:
             result["captureSummary"]["etlCapture"] = str(etl_path)
             if raw_pcap_path:
                 result["captureSummary"]["rawIpCapture"] = str(raw_pcap_path)
+            if divert_pcap_path:
+                result["captureSummary"]["winDivertCapture"] = str(divert_pcap_path)
             state = result.get("stateSnapshot", {})
             state_player_count = len(state.get("playerRanking", []))
             state_alliance_count = len(state.get("allianceRanking", []))
@@ -1213,9 +1308,12 @@ def main():
     finally:
         if service.capturing:
             try:
-                run(["pktmon", "stop"])
+                service.stop()
             except Exception:
                 pass
+        else:
+            service.divert_capture.stop()
+            service.raw_capture.stop()
         server.server_close()
         service.directory.cleanup()
         try:

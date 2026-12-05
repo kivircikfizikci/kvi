@@ -1,11 +1,14 @@
 # -*- mode: python ; coding: utf-8 -*-
 import os
+from PyInstaller.utils.hooks import collect_data_files
+
+pydivert_data = collect_data_files('pydivert')
 
 a = Analysis(
     [os.path.join(SPECPATH, 'darkwar_sync_gui.py')],
     pathex=[],
     binaries=[],
-    datas=[],
+    datas=pydivert_data,
     hiddenimports=[],
     hookspath=[],
     hooksconfig={},
