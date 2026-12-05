@@ -6,30 +6,46 @@ import { db } from '../../db'
 import { usePlannerStore } from '../../store/usePlannerStore'
 import type { BlackGoldParticipant, BlackGoldParticipantRole, BlackGoldTeam, BlackGoldTeamId } from '../../types'
 import { formatPower, now, uid } from '../../utils/format'
-import {
-  BGB_ACTIVE_LIMIT, BGB_GRID_SIZE, BGB_MAP_VERSION, BGB_RESERVE_LIMIT, BGB_TILE_SIZE, blackGoldExportCamera,
-  blackGoldRosterLimitError, clampBlackGoldCoordinate, formatBlackGoldGamePoint, participantAtScreenPoint,
-  type BlackGoldCamera, type BlackGoldPoint, unprojectBlackGold, validateBlackGoldPosition,
-} from './blackGoldGeometry'
+import { BGB_ACTIVE_LIMIT, BGB_GRID_SIZE, BGB_MAP_VERSION, BGB_RESERVE_LIMIT, BGB_TILE_SIZE, blackGoldExportCamera, blackGoldRosterLimitError, clampBlackGoldCoordinate, formatBlackGoldGamePoint, participantAtScreenPoint, type BlackGoldCamera, type BlackGoldPoint, unprojectBlackGold, validateBlackGoldPosition } from './blackGoldGeometry'
 import { renderBlackGoldMap } from './blackGoldRenderer'
 import { renderBlackGoldBriefing, type BlackGoldBriefingData, type BlackGoldBriefingStyle } from './blackGoldBriefing'
 import { blackGoldRosterIndex } from './blackGoldRoster'
 import { useMapPinch, zoomMapBetween } from './useMapPinch'
-import {
-  bgbClock, bgbPhases, blackGoldPlanAt, formatBgbMinute, normalizeBgbTiming,
-  blackGoldObjectiveName, blackGoldTacticalGroups, generateBlackGoldOpening, replaceBlackGoldPlayer, reserveOptions, validateBgbTiming,
-} from './blackGoldStrategy'
+import { BGB_PRE_START, bgbClock, bgbPhases, blackGoldPlanAt, formatBgbMinute, normalizeBgbTiming, blackGoldObjectiveName, blackGoldTacticalGroups, generateBlackGoldOpening, replaceBlackGoldPlayer, reserveOptions, validateBgbTiming } from './blackGoldStrategy'
 import './black-gold.css'
 import './black-gold-timeline.css'
 
 const SIDE_COLORS = { red: '#f07370', blue: '#38bdf8' }
-const initialCamera: BlackGoldCamera = { x: 49.5, y: 49.5, zoom: .32 }
+const initialCamera: BlackGoldCamera = { x: 49.5, y: 49.5, zoom: 0.32 }
 const clampCenter = (value: number) => Math.max(0, Math.min(BGB_GRID_SIZE - 1, value))
-const clampZoom = (value: number) => Math.max(.025, Math.min(1.2, value))
-const zoomLimits = { tileX: BGB_TILE_SIZE, tileY: BGB_TILE_SIZE, clampCenter, clampZoom }
+const clampZoom = (value: number) => Math.max(0.025, Math.min(1.2, value))
+const zoomLimits = {
+  tileX: BGB_TILE_SIZE,
+  tileY: BGB_TILE_SIZE,
+  clampCenter,
+  clampZoom,
+}
 const createTeams = (): BlackGoldTeam[] => [
-  { id: 'team-a', name: 'Team A', eventTime: '', participants: [], side: 'blue', ownBase: 'south-west', mapVersion: BGB_MAP_VERSION, updatedAt: now() },
-  { id: 'team-b', name: 'Team B', eventTime: '', participants: [], side: 'blue', ownBase: 'south-west', mapVersion: BGB_MAP_VERSION, updatedAt: now() },
+  {
+    id: 'team-a',
+    name: 'Team A',
+    eventTime: '',
+    participants: [],
+    side: 'blue',
+    ownBase: 'south-west',
+    mapVersion: BGB_MAP_VERSION,
+    updatedAt: now(),
+  },
+  {
+    id: 'team-b',
+    name: 'Team B',
+    eventTime: '',
+    participants: [],
+    side: 'blue',
+    ownBase: 'south-west',
+    mapVersion: BGB_MAP_VERSION,
+    updatedAt: now(),
+  },
 ]
 
 function migrateTeam(record: BlackGoldTeam, fallback: BlackGoldTeam): BlackGoldTeam {
@@ -72,96 +88,124 @@ export function BlackGoldBattlefield({ canEdit = true }: { canEdit?: boolean }) 
   const [size, setSize] = useState({ width: 900, height: 580 })
   const [camera, setCamera] = useState(initialCamera)
   const pinch = useMapPinch(setCamera, size, zoomLimits)
-  const [minute, setMinute] = useState(0)
+  const [minute, setMinute] = useState(BGB_PRE_START)
   const [mode, setMode] = useState<Mode>('view')
   const [selectedId, setSelectedId] = useState<string>()
-  const [preview, setPreview] = useState<{ id: string; point: BlackGoldPoint }>()
+  const [preview, setPreview] = useState<{
+    id: string
+    point: BlackGoldPoint
+  }>()
   const [message, setMessage] = useState<string>()
   const [playerId, setPlayerId] = useState('')
   const [role, setRole] = useState<BlackGoldParticipantRole>('active')
-  const [replacement, setReplacement] = useState<{ slotId: string; reserveId: string }>()
+  const [replacement, setReplacement] = useState<{
+    slotId: string
+    reserveId: string
+  }>()
   const [briefingOpen, setBriefingOpen] = useState(false)
   const [briefingStyle, setBriefingStyle] = useState<BlackGoldBriefingStyle>('battle')
-  const players = usePlannerStore(state => state.players)
+  const players = usePlannerStore((state) => state.players)
   const roster = useMemo(() => blackGoldRosterIndex(players), [players])
-  const team = teams.find(item => item.id === activeTeamId)!
+  const team = teams.find((item) => item.id === activeTeamId)!
   const side = team.side ?? 'blue'
   const ownBase = team.ownBase ?? 'south-west'
   const teamColor = SIDE_COLORS[side]
-  const otherTeam = teams.find(item => item.id !== activeTeamId)!
+  const otherTeam = teams.find((item) => item.id !== activeTeamId)!
   const teamIds = roster.assignedKeys(team.participants)
   const otherIds = roster.assignedKeys(otherTeam.participants)
-  const hasOverlap = [...teamIds].some(id => otherIds.has(id))
-  const rosterOptions = loaded ? players.filter(player => !teamIds.has(roster.playerKey(player)) && !otherIds.has(roster.playerKey(player)))
-    .sort((a, b) => b.totalPower - a.totalPower || a.name.localeCompare(b.name)) : []
+  const hasOverlap = [...teamIds].some((id) => otherIds.has(id))
+  const rosterOptions = loaded ? players.filter((player) => !teamIds.has(roster.playerKey(player)) && !otherIds.has(roster.playerKey(player))).sort((a, b) => b.totalPower - a.totalPower || a.name.localeCompare(b.name)) : []
   const nameOf = (item: BlackGoldParticipant) => roster.resolve(item)?.name ?? item.name
   const powerOf = (item: BlackGoldParticipant) => roster.resolve(item)?.totalPower
-  const reserves = team.participants.filter(item => item.role === 'reserve')
-  const availableReserves = reserveOptions(team).filter(item => {
+  const reserves = team.participants.filter((item) => item.role === 'reserve')
+  const availableReserves = reserveOptions(team).filter((item) => {
     const player = roster.resolve(item)
     return !player || !otherIds.has(roster.playerKey(player))
   })
   const hasSubstitutions = Boolean(team.substitutions?.length)
   const editableOpening = canEdit && loaded && !hasSubstitutions
   const plan = useMemo(() => blackGoldPlanAt(team, minute), [team, minute])
-  const tacticalGroups = useMemo(() => blackGoldTacticalGroups(team).map(group => ({
-    ...group,
-    members: group.assignments.flatMap(assignment => {
-      const row = plan.find(item => item.slot.id === assignment.participantId)
-      return row ? [{ assignment, row }] : []
-    }),
-  })), [team, plan])
-  const groupBySlot = useMemo(() => new Map(tacticalGroups.flatMap(group =>
-    group.members.map(member => [member.row.slot.id, group] as const),
-  )), [tacticalGroups])
-  const selected = plan.find(row => row.slot.id === selectedId)
+  const tacticalGroups = useMemo(
+    () =>
+      blackGoldTacticalGroups(team).map((group) => ({
+        ...group,
+        members: group.assignments.flatMap((assignment) => {
+          const row = plan.find((item) => item.slot.id === assignment.participantId)
+          return row ? [{ assignment, row }] : []
+        }),
+      })),
+    [team, plan],
+  )
+  const groupBySlot = useMemo(() => new Map(tacticalGroups.flatMap((group) => group.members.map((member) => [member.row.slot.id, group] as const))), [tacticalGroups])
+  const selected = plan.find((row) => row.slot.id === selectedId)
   const timing = normalizeBgbTiming(team.timing)
   const phases = bgbPhases(timing)
-  const phase = [...phases].reverse().find(item => item.minute <= minute) ?? phases[0]
-  const clock = bgbClock(team.eventTime, minute, timing.end)
+  const phase = [...phases].reverse().find((item) => item.minute <= minute) ?? phases[0]
+  const clock = bgbClock(team.eventTime, Math.max(0, minute), timing.end)
   const remainingAt = (value: number) => formatBgbMinute(Math.max(0, timing.end - value))
-  const markers = useMemo(() => plan.map(row => ({
-    ...row.slot,
-    x: preview?.id === row.slot.id ? preview.point.x : row.point?.x,
-    y: preview?.id === row.slot.id ? preview.point.y : row.point?.y,
-    name: roster.resolve(row.occupant)?.name ?? row.occupant.name,
-  })), [plan, roster, preview])
-  const routes = plan.flatMap(row => row.route
-    ? [{ ...row.route, color: row.slot.color || teamColor, highlighted: row.slot.id === selectedId }]
-    : [])
-  const placed = markers.filter(item => item.x !== undefined && item.y !== undefined)
-  const briefingData = useMemo<BlackGoldBriefingData>(() => ({
-    teamName: team.name,
-    eventTime: team.eventTime,
-    groups: tacticalGroups.map(group => {
-      const buildingId = group.assignments.find(assignment => assignment.buildingId)?.buildingId
-      return {
-        label: group.label,
-        objective: group.objective,
-        secondaryObjective: buildingId ? blackGoldObjectiveName(buildingId) : undefined,
-        color: group.members[0]?.row.slot.color || teamColor,
-        members: group.members.map(({ assignment, row }) => ({
-          name: nameOf(row.occupant),
-          color: row.slot.color || teamColor,
-          role: assignment.centerCrew ? 'Center crew' : assignment.buildingAction ? `${assignment.buildingAction} building` : 'Hold refinery',
-        })),
-      }
+  const markers = useMemo(
+    () =>
+      plan.map((row) => ({
+        ...row.slot,
+        x: preview?.id === row.slot.id ? preview.point.x : row.point?.x,
+        y: preview?.id === row.slot.id ? preview.point.y : row.point?.y,
+        name: roster.resolve(row.occupant)?.name ?? row.occupant.name,
+      })),
+    [plan, roster, preview],
+  )
+  const routes = plan.flatMap((row) =>
+    row.route
+      ? [
+          {
+            ...row.route,
+            color: row.slot.color || teamColor,
+            highlighted: row.slot.id === selectedId,
+          },
+        ]
+      : [],
+  )
+  const placed = markers.filter((item) => item.x !== undefined && item.y !== undefined)
+  const briefingData = useMemo<BlackGoldBriefingData>(
+    () => ({
+      teamName: team.name,
+      eventTime: team.eventTime,
+      groups: tacticalGroups.map((group) => {
+        const buildingId = group.assignments.find((assignment) => assignment.buildingId)?.buildingId
+        return {
+          label: group.label,
+          objective: group.objective,
+          secondaryObjective: buildingId ? blackGoldObjectiveName(buildingId) : undefined,
+          color: group.members[0]?.row.slot.color || teamColor,
+          members: group.members.map(({ assignment, row }) => ({
+            name: nameOf(row.occupant),
+            color: row.slot.color || teamColor,
+            role: assignment.centerCrew ? 'Center crew' : assignment.buildingAction ? `${assignment.buildingAction} building` : 'Hold refinery',
+          })),
+        }
+      }),
+      reserves: reserves.map(nameOf),
+      phases: phases.map((item) => ({
+        time: item.minute === BGB_PRE_START ? 'PRE-START' : item.minute === 0 ? 'START' : `${remainingAt(item.minute)} LEFT`,
+        name: item.name,
+        instruction: item.instruction,
+      })),
     }),
-    reserves: reserves.map(nameOf),
-    phases: phases.map(item => ({ time: item.minute === 0 ? 'START' : `${remainingAt(item.minute)} LEFT`, name: item.name, instruction: item.instruction })),
-  }), [team.name, team.eventTime, tacticalGroups, teamColor, reserves, phases, roster])
+    [team.name, team.eventTime, tacticalGroups, teamColor, reserves, phases, roster],
+  )
 
   useEffect(() => {
     const subscription = liveQuery(() => db.blackGoldTeams.toArray()).subscribe({
       next(records) {
-        teamsRef.current = createTeams().map(item => {
-          const saved = pendingTeams.current.get(item.id) ?? records.find(record => record.id === item.id)
+        teamsRef.current = createTeams().map((item) => {
+          const saved = pendingTeams.current.get(item.id) ?? records.find((record) => record.id === item.id)
           return saved ? migrateTeam(saved, item) : item
         })
         setTeams(teamsRef.current)
         setLoaded(true)
       },
-      error() { setMessage('Black Gold plans could not be loaded.') },
+      error() {
+        setMessage('Black Gold plans could not be loaded.')
+      },
     })
     return () => subscription.unsubscribe()
   }, [])
@@ -170,7 +214,10 @@ export function BlackGoldBattlefield({ canEdit = true }: { canEdit?: boolean }) 
     const node = wrapRef.current
     if (!node) return
     const observer = new ResizeObserver(([entry]) => {
-      setSize({ width: Math.max(1, Math.floor(entry.contentRect.width)), height: Math.max(1, Math.floor(entry.contentRect.height)) })
+      setSize({
+        width: Math.max(1, Math.floor(entry.contentRect.width)),
+        height: Math.max(1, Math.floor(entry.contentRect.height)),
+      })
     })
     observer.observe(node)
     return () => observer.disconnect()
@@ -186,11 +233,24 @@ export function BlackGoldBattlefield({ canEdit = true }: { canEdit?: boolean }) 
     canvas.style.width = `${size.width}px`
     canvas.style.height = `${size.height}px`
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
-    const arrows = plan.flatMap(row => row.route ? [{
-      ...row.route, color: row.slot.color || teamColor, highlighted: row.slot.id === selectedId,
-    }] : [])
+    const arrows = plan.flatMap((row) =>
+      row.route
+        ? [
+            {
+              ...row.route,
+              color: row.slot.color || teamColor,
+              highlighted: row.slot.id === selectedId,
+            },
+          ]
+        : [],
+    )
     renderBlackGoldMap(ctx, size.width, size.height, camera, markers, {
-      selectedId, teamColor, teamName: team.name, routes: arrows, objectiveScale: 1.75, ownBase,
+      selectedId,
+      teamColor,
+      teamName: team.name,
+      routes: arrows,
+      objectiveScale: 1.75,
+      ownBase,
     })
   }, [size, camera, markers, selectedId, teamColor, team.name, plan, ownBase])
 
@@ -208,7 +268,7 @@ export function BlackGoldBattlefield({ canEdit = true }: { canEdit?: boolean }) 
       const x = event.clientX - bounds.left
       const y = event.clientY - bounds.top
       const point = { x, y }
-      setCamera(current => zoomMapBetween(current, point, point, event.deltaY > 0 ? .82 : 1.22, size, zoomLimits))
+      setCamera((current) => zoomMapBetween(current, point, point, event.deltaY > 0 ? 0.82 : 1.22, size, zoomLimits))
     }
     canvas.addEventListener('wheel', zoom, { passive: false })
     return () => canvas.removeEventListener('wheel', zoom)
@@ -217,10 +277,14 @@ export function BlackGoldBattlefield({ canEdit = true }: { canEdit?: boolean }) 
   function updateTeam(update: (current: BlackGoldTeam) => BlackGoldTeam) {
     if (!canEdit || !loaded) return
     try {
-      const current = teamsRef.current.find(item => item.id === activeTeamId)!
-      const updated = { ...update(current), mapVersion: BGB_MAP_VERSION, updatedAt: now() }
+      const current = teamsRef.current.find((item) => item.id === activeTeamId)!
+      const updated = {
+        ...update(current),
+        mapVersion: BGB_MAP_VERSION,
+        updatedAt: now(),
+      }
       pendingTeams.current.set(updated.id, updated)
-      teamsRef.current = teamsRef.current.map(item => item.id === activeTeamId ? updated : item)
+      teamsRef.current = teamsRef.current.map((item) => (item.id === activeTeamId ? updated : item))
       setTeams(teamsRef.current)
       setMessage(undefined)
       saveQueue.current = saveQueue.current
@@ -250,24 +314,36 @@ export function BlackGoldBattlefield({ canEdit = true }: { canEdit?: boolean }) 
     setPlayerId('')
     setSelectedId(undefined)
     setReplacement(undefined)
-    selectMinute(0)
+    selectMinute(BGB_PRE_START)
   }
 
   function addMember() {
     const player = roster.byId.get(playerId)
     const nextRole = hasSubstitutions ? 'reserve' : role
     if (!player || (!editableOpening && nextRole === 'active')) return
-    if (!rosterOptions.some(option => option.id === playerId)) {
+    if (!rosterOptions.some((option) => option.id === playerId)) {
       setMessage('This player is already assigned to a match team.')
       return
     }
     const error = blackGoldRosterLimitError(nextRole, team.participants)
-    if (error) { setMessage(error); return }
+    if (error) {
+      setMessage(error)
+      return
+    }
     const stamp = now()
     const participant: BlackGoldParticipant = {
-      id: uid(), playerId, name: player.name, role: nextRole, color: teamColor, createdAt: stamp, updatedAt: stamp,
+      id: uid(),
+      playerId,
+      name: player.name,
+      role: nextRole,
+      color: teamColor,
+      createdAt: stamp,
+      updatedAt: stamp,
     }
-    updateTeam(value => ({ ...value, participants: [...value.participants, participant] }))
+    updateTeam((value) => ({
+      ...value,
+      participants: [...value.participants, participant],
+    }))
     setPlayerId('')
     setSelectedId(nextRole === 'active' ? participant.id : undefined)
   }
@@ -276,23 +352,40 @@ export function BlackGoldBattlefield({ canEdit = true }: { canEdit?: boolean }) 
     if (hasSubstitutions && (item.role === 'active' || action === 'swap' || !reserveOptions(team).includes(item))) return
     const nextRole = item.role === 'active' ? 'reserve' : 'active'
     const error = action === 'swap' && blackGoldRosterLimitError(nextRole, team.participants)
-    if (error) { setMessage(error); return }
-    updateTeam(value => ({
+    if (error) {
+      setMessage(error)
+      return
+    }
+    updateTeam((value) => ({
       ...value,
-      strategy: value.strategy?.filter(assignment => assignment.participantId !== item.id),
-      participants: action === 'remove' ? value.participants.filter(member => member.id !== item.id)
-        : value.participants.map(member => member.id === item.id
-          ? { ...member, role: nextRole, x: undefined, y: undefined, positionLocked: false, updatedAt: now() }
-          : member),
+      strategy: value.strategy?.filter((assignment) => assignment.participantId !== item.id),
+      participants:
+        action === 'remove'
+          ? value.participants.filter((member) => member.id !== item.id)
+          : value.participants.map((member) =>
+              member.id === item.id
+                ? {
+                    ...member,
+                    role: nextRole,
+                    x: undefined,
+                    y: undefined,
+                    positionLocked: false,
+                    updatedAt: now(),
+                  }
+                : member,
+            ),
     }))
     if (selectedId === item.id) setSelectedId(undefined)
   }
 
   function generateOpening() {
     if (!editableOpening || hasOverlap || !plan.length) return
-    selectMinute(0)
+    selectMinute(BGB_PRE_START)
     setCamera(blackGoldExportCamera(size.width, size.height))
-    updateTeam(current => ({ ...current, ...generateBlackGoldOpening(current, item => powerOf(item) ?? 0) }))
+    updateTeam((current) => ({
+      ...current,
+      ...generateBlackGoldOpening(current, (item) => powerOf(item) ?? 0),
+    }))
   }
 
   function mapPoint(event: PointerEvent<HTMLCanvasElement>) {
@@ -301,9 +394,9 @@ export function BlackGoldBattlefield({ canEdit = true }: { canEdit?: boolean }) 
   }
 
   function updatePosition(id: string, point: BlackGoldPoint) {
-    updateTeam(current => ({
+    updateTeam((current) => ({
       ...current,
-      participants: current.participants.map(item => item.id === id ? { ...item, ...point, updatedAt: now() } : item),
+      participants: current.participants.map((item) => (item.id === id ? { ...item, ...point, updatedAt: now() } : item)),
     }))
   }
 
@@ -320,14 +413,25 @@ export function BlackGoldBattlefield({ canEdit = true }: { canEdit?: boolean }) 
     }
     if (left && hit) {
       if (event.pointerType !== 'touch') setSelectedId(hit.id)
-      if (mode === 'move' && minute === 0 && editableOpening && !hit.positionLocked) {
+      if (mode === 'move' && minute === BGB_PRE_START && editableOpening && !hit.positionLocked) {
         const world = unprojectBlackGold(point.x, point.y, camera, size.width, size.height)
-        drag.current = { ...point, type: 'move', camera, slotId: hit.id, offset: { x: hit.x! - world.x, y: hit.y! - world.y } }
+        drag.current = {
+          ...point,
+          type: 'move',
+          camera,
+          slotId: hit.id,
+          offset: { x: hit.x! - world.x, y: hit.y! - world.y },
+        }
       } else if (event.pointerType === 'touch') {
         drag.current = { ...point, type: 'select', camera, slotId: hit.id }
       }
-    } else if (left && mode === 'place' && minute === 0 && editableOpening && selected) {
-      drag.current = { ...point, type: 'place', camera, slotId: selected.slot.id }
+    } else if (left && mode === 'place' && minute === BGB_PRE_START && editableOpening && selected) {
+      drag.current = {
+        ...point,
+        type: 'place',
+        camera,
+        slotId: selected.slot.id,
+      }
     } else {
       drag.current = { ...point, type: 'pan', camera }
     }
@@ -335,7 +439,10 @@ export function BlackGoldBattlefield({ canEdit = true }: { canEdit?: boolean }) 
 
   function getPlot(point: BlackGoldPoint, offset?: BlackGoldPoint): BlackGoldPoint {
     const world = unprojectBlackGold(point.x, point.y, camera, size.width, size.height)
-    return { x: clampBlackGoldCoordinate(world.x + (offset?.x ?? 0)), y: clampBlackGoldCoordinate(world.y + (offset?.y ?? 0)) }
+    return {
+      x: clampBlackGoldCoordinate(world.x + (offset?.x ?? 0)),
+      y: clampBlackGoldCoordinate(world.y + (offset?.y ?? 0)),
+    }
   }
 
   function onPointerMove(event: PointerEvent<HTMLCanvasElement>) {
@@ -368,11 +475,14 @@ export function BlackGoldBattlefield({ canEdit = true }: { canEdit?: boolean }) 
     const point = mapPoint(event)
     const distance = Math.hypot(point.x - current.x, point.y - current.y)
     if (current.type === 'move' || (current.type === 'select' && distance <= 5)) setSelectedId(current.slotId)
-    if (current.type === 'select' || !editableOpening || minute !== 0) return
+    if (current.type === 'select' || !editableOpening || minute !== BGB_PRE_START) return
     if (current.type === 'move' ? distance <= 3 : distance > 5) return
     const next = getPlot(point, current.offset)
     const error = validateBlackGoldPosition(next.x, next.y, placed, current.slotId)
-    if (error) { setMessage(error); return }
+    if (error) {
+      setMessage(error)
+      return
+    }
     updatePosition(current.slotId, next)
     if (current.type === 'place') setMode('move')
   }
@@ -385,7 +495,7 @@ export function BlackGoldBattlefield({ canEdit = true }: { canEdit?: boolean }) 
 
   function confirmReplacement() {
     if (!replacement?.reserveId) return
-    updateTeam(current => replaceBlackGoldPlayer(current, replacement.slotId, replacement.reserveId, minute))
+    updateTeam((current) => replaceBlackGoldPlayer(current, replacement.slotId, replacement.reserveId, minute))
     setReplacement(undefined)
     setMode('view')
   }
@@ -397,14 +507,18 @@ export function BlackGoldBattlefield({ canEdit = true }: { canEdit?: boolean }) 
     const ctx = canvas.getContext('2d')
     if (!ctx) return
     renderBlackGoldMap(ctx, canvas.width, canvas.height, blackGoldExportCamera(canvas.width, canvas.height), markers, {
-      exportMode: true, teamColor, teamName: team.name, routes, ownBase,
+      exportMode: true,
+      teamColor,
+      teamName: team.name,
+      routes,
+      ownBase,
     })
     ctx.fillStyle = 'rgba(7,10,13,.94)'
     ctx.fillRect(0, 0, canvas.width, 70)
     ctx.fillStyle = '#f4f7fb'
     ctx.font = '700 24px Inter, system-ui'
-    ctx.fillText(`${team.name} · ${formatBgbMinute(minute)} elapsed · ${clock.remainingLabel} left · ${phase.name}`, 28, 44)
-    canvas.toBlob(blob => {
+    ctx.fillText(minute === BGB_PRE_START ? `${team.name} · PRE-START · ${phase.name}` : `${team.name} · ${formatBgbMinute(minute)} elapsed · ${clock.remainingLabel} left · ${phase.name}`, 28, 44)
+    canvas.toBlob((blob) => {
       if (!blob) return
       const url = URL.createObjectURL(blob)
       const anchor = document.createElement('a')
@@ -422,14 +536,14 @@ export function BlackGoldBattlefield({ canEdit = true }: { canEdit?: boolean }) 
     const mapContext = map.getContext('2d')
     if (mapContext) {
       const briefingCamera = blackGoldExportCamera(map.width, map.height)
-      briefingCamera.zoom *= .88
+      briefingCamera.zoom *= 0.88
       renderBlackGoldMap(mapContext, map.width, map.height, briefingCamera, [], {
         exportMode: true,
         teamColor,
         teamName: team.name,
         ownBase,
-        objectiveGroups: Object.fromEntries(tacticalGroups.map(group => [group.id, group.label])),
-        objectiveScale: 4 / .88,
+        objectiveGroups: Object.fromEntries(tacticalGroups.map((group) => [group.id, group.label])),
+        objectiveScale: 4 / 0.88,
         objectiveTitleScale: 2,
         objectiveGroupScale: 2,
         hideGrid: true,
@@ -445,7 +559,7 @@ export function BlackGoldBattlefield({ canEdit = true }: { canEdit?: boolean }) 
   function exportBriefing() {
     const canvas = document.createElement('canvas')
     drawBriefing(canvas, briefingStyle)
-    canvas.toBlob(blob => {
+    canvas.toBlob((blob) => {
       if (!blob) return
       const url = URL.createObjectURL(blob)
       const anchor = document.createElement('a')
@@ -456,178 +570,473 @@ export function BlackGoldBattlefield({ canEdit = true }: { canEdit?: boolean }) 
     }, 'image/png')
   }
 
-  const teamTabs = (className: string) => <div className={`bgb-team-tabs ${className}`} role="group" aria-label="Match roster">
-    {teams.map(item => <button key={item.id} className={item.id === activeTeamId ? 'active' : ''} aria-pressed={item.id === activeTeamId} onClick={() => switchTeam(item.id)}>
-      <span>{item.name}</span><small>{item.eventTime || 'Time not set'}</small>
-    </button>)}
-  </div>
+  const teamTabs = (className: string) => (
+    <div className={`bgb-team-tabs ${className}`} role="group" aria-label="Match roster">
+      {teams.map((item) => (
+        <button key={item.id} className={item.id === activeTeamId ? 'active' : ''} aria-pressed={item.id === activeTeamId} onClick={() => switchTeam(item.id)}>
+          <span>{item.name}</span>
+          <small>{item.eventTime || 'Time not set'}</small>
+        </button>
+      ))}
+    </div>
+  )
 
-  return <main className="battle-shell bgb-shell">
-    <aside className="map-sidebar bgb-sidebar">
-      <header><p className="eyebrow">Black Gold Battlefield</p><h2>{team.name} Plan</h2></header>
-      {teamTabs('bgb-team-tabs-sidebar')}
-      <section className="bgb-event-time">
-        <label><Clock3 />Event time<Input disabled={!canEdit || !loaded} type="time" value={team.eventTime} onChange={event => { const value = event.target.value; updateTeam(current => ({ ...current, eventTime: value })) }} /></label>
-        <div><Badge tone="blue">{plan.length}/{BGB_ACTIVE_LIMIT} active</Badge><Badge tone="muted">{reserves.length}/{BGB_RESERVE_LIMIT} reserves</Badge></div>
-      </section>
-      {canEdit && <section className="map-form bgb-opening">
-        <label>Battlefield bases<Input value="Our X:451 Y:451 · Enemy X:548 Y:548" disabled /></label>
-        <Button disabled={!editableOpening || !plan.length || hasOverlap} onClick={generateOpening}>Generate Opening Plan</Button>
-        <details className="bgb-timing-settings">
-          <summary>Timing settings</summary>
-          <div>{([
-            ['objectives', 'Objectives unlock'], ['center', 'Rare Earth Factory'],
-            ['finalPush', 'Final push'], ['end', 'Match end'],
-          ] as const).map(([key, label]) => <label key={key}>
-            {label} (min)
-            <Input key={timing[key]} type="number" min="1" max="90" defaultValue={timing[key]} disabled={!editableOpening} onBlur={event => {
-              const value = Number(event.target.value)
-              if (value === timing[key]) return
-              const next = { ...timing, [key]: value }
-              if (!validateBgbTiming(next)) {
-                event.target.value = String(timing[key])
-                setMessage('Choose times in order, with room for both preparation phases.')
-                return
-              }
-              selectMinute(Math.min(minute, next.end))
-              updateTeam(current => ({ ...current, timing: next }))
-            }} />
-          </label>)}</div>
-        </details>
-        {hasSubstitutions && <p>Opening positions are locked while replacements are recorded.</p>}
-      </section>}
-      {(message || hasOverlap) && <div className="map-message" role="status">{message ?? 'Resolve players listed on both teams before generating a plan.'}</div>}
-      {canEdit && <section className="map-form bgb-add-form">
-        <h3>Add participant <UserPlus /></h3>
-        <label>Available alliance member<NativeSelect disabled={!loaded || !rosterOptions.length} value={rosterOptions.some(player => player.id === playerId) ? playerId : ''} onChange={event => setPlayerId(event.target.value)}>
-          <option value="">{!loaded ? 'Loading rosters…' : rosterOptions.length ? 'Select unassigned member' : 'No unassigned members'}</option>
-          {rosterOptions.map(player => <option key={player.id} value={player.id}>{player.name} ({formatPower(player.totalPower)})</option>)}
-        </NativeSelect></label>
-        <label>Roster<NativeSelect value={hasSubstitutions ? 'reserve' : role} disabled={hasSubstitutions} onChange={event => setRole(event.target.value as BlackGoldParticipantRole)}>
-          <option value="active">Starter</option><option value="reserve">Reserve</option>
-        </NativeSelect></label>
-        <Button disabled={!rosterOptions.some(player => player.id === playerId)} onClick={addMember}><UserPlus />Add to {team.name}</Button>
-      </section>}
-      <section className="bgb-groups-section" aria-label="Tactical group assignments">
-        <h3>Tactical groups <span>{tacticalGroups.length || '—'}</span></h3>
-        {tacticalGroups.map(group => <article key={group.id} className="bgb-group-card" style={{ '--group-color': group.members[0]?.row.slot.color || teamColor } as CSSProperties}>
-          <header><i /><span><strong>{group.label}</strong><small>{group.objective}</small></span><b>{group.members.length}</b></header>
-          <div>{group.members.map(({ assignment, row }) => <button key={row.slot.id} type="button" className={selectedId === row.slot.id ? 'active' : ''} onClick={() => {
-            setSelectedId(row.slot.id)
-            const point = row.point
-            if (point) setCamera(current => ({ ...point, zoom: Math.max(current.zoom, .28) }))
-          }}><span>{nameOf(row.occupant)}</span><small>{assignment.centerCrew ? 'Center crew' : assignment.buildingAction ? `${assignment.buildingAction} building` : 'Hold refinery'}</small></button>)}</div>
-        </article>)}
-        {!tacticalGroups.length && <p className="map-empty">Generate the opening plan to assign Groups A–F.</p>}
-      </section>
-      <section className="bgb-roster-section">
-        <h3>Active roster <span>{plan.length}/{BGB_ACTIVE_LIMIT}</span></h3>
-        {plan.map(row => <div key={row.slot.id} className={`bgb-roster-row ${selectedId === row.slot.id ? 'active' : ''}`}>
-          <button className="bgb-person" aria-pressed={selectedId === row.slot.id} onClick={() => {
-            setSelectedId(row.slot.id)
-            const point = row.point
-            if (point) setCamera(current => ({ ...point, zoom: Math.max(current.zoom, .28) }))
-          }}>
-            <i style={{ background: row.slot.color || teamColor }} />
-            <span><strong>{nameOf(row.occupant)}{powerOf(row.occupant) != null ? ` (${formatPower(powerOf(row.occupant))})` : ''}</strong>
-              <small>{groupBySlot.get(row.slot.id) ? `${groupBySlot.get(row.slot.id)!.label} · ` : ''}{row.point ? formatBlackGoldGamePoint(row.point) : 'Not placed'}</small></span>
-            <MapPin />
-          </button>
-          {editableOpening && <div className="bgb-row-actions">
-            <button aria-label={`Place ${nameOf(row.slot)}`} title="Set opening position" disabled={row.slot.positionLocked} onClick={() => {
-              selectMinute(0); setSelectedId(row.slot.id); setMode('place')
-            }}><MapPin /></button>
-            <button aria-label={`Move ${nameOf(row.slot)} to reserves`} title="Move to reserves" onClick={() => editRoster(row.slot, 'swap')}><Users /></button>
-            <button className="danger" aria-label={`Remove ${nameOf(row.slot)}`} onClick={() => editRoster(row.slot, 'remove')}><Trash2 /></button>
-          </div>}
-        </div>)}
-        {!plan.length && <p className="map-empty">No starters yet.</p>}
-      </section>
-      <section className="bgb-roster-section">
-        <h3>Reserves <span>{reserves.length}/{BGB_RESERVE_LIMIT}</span></h3>
-        {reserves.map(item => {
-          const deployment = team.substitutions?.find(change => change.reserveId === item.id)
-          return <div className="bgb-roster-row" key={item.id}>
-            <div className="bgb-person"><i style={{ background: item.color || teamColor }} /><span>
-              <strong>{nameOf(item)}{powerOf(item) != null ? ` (${formatPower(powerOf(item))})` : ''}</strong>
-              <small>{deployment ? `Deployed from ${formatBgbMinute(deployment.minute)}` : 'Available reserve'}</small>
-            </span></div>
-            {canEdit && !deployment && <div className="bgb-row-actions">
-              {editableOpening && <button aria-label={`Move ${nameOf(item)} to starters`} onClick={() => editRoster(item, 'swap')}><Users /></button>}
-              <button className="danger" aria-label={`Remove ${nameOf(item)}`} onClick={() => editRoster(item, 'remove')}><Trash2 /></button>
-            </div>}
+  return (
+    <main className="battle-shell bgb-shell">
+      <aside className="map-sidebar bgb-sidebar">
+        <header>
+          <p className="eyebrow">Black Gold Battlefield</p>
+          <h2>{team.name} Plan</h2>
+        </header>
+        {teamTabs('bgb-team-tabs-sidebar')}
+        <section className="bgb-event-time">
+          <label>
+            <Clock3 />
+            Event time
+            <Input
+              disabled={!canEdit || !loaded}
+              type="time"
+              value={team.eventTime}
+              onChange={(event) => {
+                const value = event.target.value
+                updateTeam((current) => ({ ...current, eventTime: value }))
+              }}
+            />
+          </label>
+          <div>
+            <Badge tone="blue">
+              {plan.length}/{BGB_ACTIVE_LIMIT} active
+            </Badge>
+            <Badge tone="muted">
+              {reserves.length}/{BGB_RESERVE_LIMIT} reserves
+            </Badge>
           </div>
-        })}
-        {!reserves.length && <p className="map-empty">No reserves yet.</p>}
-        {canEdit && hasSubstitutions && <Button className="wide" variant="secondary" onClick={() => updateTeam(current => ({ ...current, substitutions: current.substitutions?.slice(0, -1) }))}>Undo last replacement</Button>}
+        </section>
+        {canEdit && (
+          <section className="map-form bgb-opening">
+            <label>
+              Battlefield bases
+              <Input value="Our X:451 Y:451 · Enemy X:548 Y:548" disabled />
+            </label>
+            <Button disabled={!editableOpening || !plan.length || hasOverlap} onClick={generateOpening}>
+              Generate Opening Plan
+            </Button>
+            <details className="bgb-timing-settings">
+              <summary>Timing settings</summary>
+              <div>
+                {(
+                  [
+                    ['objectives', 'Objectives unlock'],
+                    ['center', 'Rare Earth Factory'],
+                    ['finalPush', 'Final push'],
+                    ['end', 'Match end'],
+                  ] as const
+                ).map(([key, label]) => (
+                  <label key={key}>
+                    {label} (min)
+                    <Input
+                      key={timing[key]}
+                      type="number"
+                      min="1"
+                      max="90"
+                      defaultValue={timing[key]}
+                      disabled={!editableOpening}
+                      onBlur={(event) => {
+                        const value = Number(event.target.value)
+                        if (value === timing[key]) return
+                        const next = { ...timing, [key]: value }
+                        if (!validateBgbTiming(next)) {
+                          event.target.value = String(timing[key])
+                          setMessage('Choose times in order, with room for both preparation phases.')
+                          return
+                        }
+                        selectMinute(Math.min(minute, next.end))
+                        updateTeam((current) => ({ ...current, timing: next }))
+                      }}
+                    />
+                  </label>
+                ))}
+              </div>
+            </details>
+            {hasSubstitutions && <p>Opening positions are locked while replacements are recorded.</p>}
+          </section>
+        )}
+        {(message || hasOverlap) && (
+          <div className="map-message" role="status">
+            {message ?? 'Resolve players listed on both teams before generating a plan.'}
+          </div>
+        )}
+        {canEdit && (
+          <section className="map-form bgb-add-form">
+            <h3>
+              Add participant <UserPlus />
+            </h3>
+            <label>
+              Available alliance member
+              <NativeSelect disabled={!loaded || !rosterOptions.length} value={rosterOptions.some((player) => player.id === playerId) ? playerId : ''} onChange={(event) => setPlayerId(event.target.value)}>
+                <option value="">{!loaded ? 'Loading rosters…' : rosterOptions.length ? 'Select unassigned member' : 'No unassigned members'}</option>
+                {rosterOptions.map((player) => (
+                  <option key={player.id} value={player.id}>
+                    {player.name} ({formatPower(player.totalPower)})
+                  </option>
+                ))}
+              </NativeSelect>
+            </label>
+            <label>
+              Roster
+              <NativeSelect value={hasSubstitutions ? 'reserve' : role} disabled={hasSubstitutions} onChange={(event) => setRole(event.target.value as BlackGoldParticipantRole)}>
+                <option value="active">Starter</option>
+                <option value="reserve">Reserve</option>
+              </NativeSelect>
+            </label>
+            <Button disabled={!rosterOptions.some((player) => player.id === playerId)} onClick={addMember}>
+              <UserPlus />
+              Add to {team.name}
+            </Button>
+          </section>
+        )}
+        <section className="bgb-groups-section" aria-label="Tactical group assignments">
+          <h3>
+            Tactical groups <span>{tacticalGroups.length || '—'}</span>
+          </h3>
+          {tacticalGroups.map((group) => (
+            <article
+              key={group.id}
+              className="bgb-group-card"
+              style={
+                {
+                  '--group-color': group.members[0]?.row.slot.color || teamColor,
+                } as CSSProperties
+              }
+            >
+              <header>
+                <i />
+                <span>
+                  <strong>{group.label}</strong>
+                  <small>{group.objective}</small>
+                </span>
+                <b>{group.members.length}</b>
+              </header>
+              <div>
+                {group.members.map(({ assignment, row }) => (
+                  <button
+                    key={row.slot.id}
+                    type="button"
+                    className={selectedId === row.slot.id ? 'active' : ''}
+                    onClick={() => {
+                      setSelectedId(row.slot.id)
+                      const point = row.point
+                      if (point)
+                        setCamera((current) => ({
+                          ...point,
+                          zoom: Math.max(current.zoom, 0.28),
+                        }))
+                    }}
+                  >
+                    <span>{nameOf(row.occupant)}</span>
+                    <small>{assignment.centerCrew ? 'Center crew' : assignment.buildingAction ? `${assignment.buildingAction} building` : 'Hold refinery'}</small>
+                  </button>
+                ))}
+              </div>
+            </article>
+          ))}
+          {!tacticalGroups.length && <p className="map-empty">Generate the opening plan to assign Groups A–F.</p>}
+        </section>
+        <section className="bgb-roster-section">
+          <h3>
+            Active roster{' '}
+            <span>
+              {plan.length}/{BGB_ACTIVE_LIMIT}
+            </span>
+          </h3>
+          {plan.map((row) => (
+            <div key={row.slot.id} className={`bgb-roster-row ${selectedId === row.slot.id ? 'active' : ''}`}>
+              <button
+                className="bgb-person"
+                aria-pressed={selectedId === row.slot.id}
+                onClick={() => {
+                  setSelectedId(row.slot.id)
+                  const point = row.point
+                  if (point)
+                    setCamera((current) => ({
+                      ...point,
+                      zoom: Math.max(current.zoom, 0.28),
+                    }))
+                }}
+              >
+                <i style={{ background: row.slot.color || teamColor }} />
+                <span>
+                  <strong>
+                    {nameOf(row.occupant)}
+                    {powerOf(row.occupant) != null ? ` (${formatPower(powerOf(row.occupant))})` : ''}
+                  </strong>
+                  <small>
+                    {groupBySlot.get(row.slot.id) ? `${groupBySlot.get(row.slot.id)!.label} · ` : ''}
+                    {row.point ? formatBlackGoldGamePoint(row.point) : 'Not placed'}
+                  </small>
+                </span>
+                <MapPin />
+              </button>
+              {editableOpening && (
+                <div className="bgb-row-actions">
+                  <button
+                    aria-label={`Place ${nameOf(row.slot)}`}
+                    title="Set opening position"
+                    disabled={row.slot.positionLocked}
+                    onClick={() => {
+                      selectMinute(BGB_PRE_START)
+                      setSelectedId(row.slot.id)
+                      setMode('place')
+                    }}
+                  >
+                    <MapPin />
+                  </button>
+                  <button aria-label={`Move ${nameOf(row.slot)} to reserves`} title="Move to reserves" onClick={() => editRoster(row.slot, 'swap')}>
+                    <Users />
+                  </button>
+                  <button className="danger" aria-label={`Remove ${nameOf(row.slot)}`} onClick={() => editRoster(row.slot, 'remove')}>
+                    <Trash2 />
+                  </button>
+                </div>
+              )}
+            </div>
+          ))}
+          {!plan.length && <p className="map-empty">No starters yet.</p>}
+        </section>
+        <section className="bgb-roster-section">
+          <h3>
+            Reserves{' '}
+            <span>
+              {reserves.length}/{BGB_RESERVE_LIMIT}
+            </span>
+          </h3>
+          {reserves.map((item) => {
+            const deployment = team.substitutions?.find((change) => change.reserveId === item.id)
+            return (
+              <div className="bgb-roster-row" key={item.id}>
+                <div className="bgb-person">
+                  <i style={{ background: item.color || teamColor }} />
+                  <span>
+                    <strong>
+                      {nameOf(item)}
+                      {powerOf(item) != null ? ` (${formatPower(powerOf(item))})` : ''}
+                    </strong>
+                    <small>{deployment ? `Deployed from ${formatBgbMinute(deployment.minute)}` : 'Available reserve'}</small>
+                  </span>
+                </div>
+                {canEdit && !deployment && (
+                  <div className="bgb-row-actions">
+                    {editableOpening && (
+                      <button aria-label={`Move ${nameOf(item)} to starters`} onClick={() => editRoster(item, 'swap')}>
+                        <Users />
+                      </button>
+                    )}
+                    <button className="danger" aria-label={`Remove ${nameOf(item)}`} onClick={() => editRoster(item, 'remove')}>
+                      <Trash2 />
+                    </button>
+                  </div>
+                )}
+              </div>
+            )
+          })}
+          {!reserves.length && <p className="map-empty">No reserves yet.</p>}
+          {canEdit && hasSubstitutions && (
+            <Button
+              className="wide"
+              variant="secondary"
+              onClick={() =>
+                updateTeam((current) => ({
+                  ...current,
+                  substitutions: current.substitutions?.slice(0, -1),
+                }))
+              }
+            >
+              Undo last replacement
+            </Button>
+          )}
+        </section>
+      </aside>
+      <section className="map-stage">
+        {teamTabs('bgb-team-tabs-map')}
+        <div className="map-toolbar">
+          <div>
+            <Button
+              variant="secondary"
+              aria-label="Zoom in"
+              onClick={() =>
+                setCamera((current) => ({
+                  ...current,
+                  zoom: clampZoom(current.zoom * 1.25),
+                }))
+              }
+            >
+              <ZoomIn />
+            </Button>
+            <Button
+              variant="secondary"
+              aria-label="Zoom out"
+              onClick={() =>
+                setCamera((current) => ({
+                  ...current,
+                  zoom: clampZoom(current.zoom / 1.25),
+                }))
+              }
+            >
+              <ZoomOut />
+            </Button>
+            <Button variant="secondary" onClick={() => setCamera(blackGoldExportCamera(size.width, size.height))}>
+              <Crosshair />
+              Fit
+            </Button>
+          </div>
+          <span>Drag to pan · Pinch or scroll to zoom</span>
+          <Button variant="secondary" disabled={!tacticalGroups.length} onClick={() => setBriefingOpen(true)}>
+            <ImageDown />
+            Briefing Image
+          </Button>
+          <Button onClick={exportPng}>
+            <Download />
+            Export PNG
+          </Button>
+        </div>
+        <section className="bgb-timeline" aria-label="Match timeline">
+          <div className="bgb-timeline-head">
+            <strong>
+              {minute === BGB_PRE_START ? 'Before Start' : minute === 0 ? 'Start' : `${clock.remainingLabel} remaining`} · {phase.name}
+            </strong>
+            <small>
+              {clock.start ? `Event starts ${clock.start}` : 'Set an event start time'}
+              {minute === BGB_PRE_START ? ' · Opening formation' : ` · +${clock.elapsedLabel} after start${clock.current ? ` · ${clock.current}` : ''}`}
+            </small>
+          </div>
+          <input type="range" min={BGB_PRE_START} max={timing.end} step="1" value={minute} aria-label="Match timeline" aria-valuetext={minute === BGB_PRE_START ? `Before start · ${phase.name}` : `${clock.remainingLabel} remaining · ${clock.elapsedLabel} after start · ${phase.name}`} onChange={(event) => selectMinute(Number(event.target.value))} />
+          <div className="bgb-phases">
+            {phases.map((item) => (
+              <button key={item.index} type="button" aria-pressed={phase.index === item.index} onClick={() => selectMinute(item.minute)}>
+                <b>{item.minute === BGB_PRE_START ? 'PRE-START' : item.minute === 0 ? 'START' : `${remainingAt(item.minute)} LEFT`}</b>
+                {item.name}
+                <small>{item.minute === BGB_PRE_START ? 'Before event start' : `+${formatBgbMinute(item.minute)} from start`}</small>
+              </button>
+            ))}
+          </div>
+          <p>{team.strategy?.length ? phase.instruction : 'Generate an opening plan to add positions and tasks to the timeline.'}</p>
+        </section>
+        {selected && (
+          <section className="bgb-selection" aria-label="Selected player assignment">
+            <div>
+              <strong>{nameOf(selected.occupant)}</strong>
+              <small>
+                {selected.point ? `${formatBlackGoldGamePoint(selected.point)} · ` : ''}
+                {selected.task}
+              </small>
+            </div>
+            <div className="bgb-selection-actions">
+              {editableOpening && minute === BGB_PRE_START && selected.point && (
+                <>
+                  <Button
+                    variant="secondary"
+                    aria-pressed={Boolean(selected.slot.positionLocked)}
+                    onClick={() =>
+                      updateTeam((current) => ({
+                        ...current,
+                        participants: current.participants.map((item) =>
+                          item.id === selected.slot.id
+                            ? {
+                                ...item,
+                                positionLocked: !item.positionLocked,
+                              }
+                            : item,
+                        ),
+                      }))
+                    }
+                  >
+                    {selected.slot.positionLocked ? <Unlock /> : <Lock />}
+                    {selected.slot.positionLocked ? 'Unlock position' : 'Lock position'}
+                  </Button>
+                  <Button variant="secondary" aria-pressed={mode === 'move'} disabled={selected.slot.positionLocked} onClick={() => setMode(mode === 'move' ? 'view' : 'move')}>
+                    <Pencil />
+                    Move
+                  </Button>
+                </>
+              )}
+              {canEdit && (
+                <Button variant="secondary" disabled={minute < 0 || !availableReserves.length} onClick={() => setReplacement({ slotId: selected.slot.id, reserveId: '' })}>
+                  <Users />
+                  Replace Player
+                </Button>
+              )}
+            </div>
+          </section>
+        )}
+        <div ref={wrapRef} className={`map-canvas-wrap bgb-canvas-wrap mode-${mode === 'move' ? 'edit' : mode}`}>
+          <canvas ref={canvasRef} aria-label="Black Gold Battlefield plan map" onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={cancelPointer} onLostPointerCapture={cancelPointer} onContextMenu={(event) => event.preventDefault()} />
+        </div>
       </section>
-    </aside>
-    <section className="map-stage">
-      {teamTabs('bgb-team-tabs-map')}
-      <div className="map-toolbar">
-        <div>
-          <Button variant="secondary" aria-label="Zoom in" onClick={() => setCamera(current => ({ ...current, zoom: clampZoom(current.zoom * 1.25) }))}><ZoomIn /></Button>
-          <Button variant="secondary" aria-label="Zoom out" onClick={() => setCamera(current => ({ ...current, zoom: clampZoom(current.zoom / 1.25) }))}><ZoomOut /></Button>
-          <Button variant="secondary" onClick={() => setCamera(blackGoldExportCamera(size.width, size.height))}><Crosshair />Fit</Button>
+      <Modal open={briefingOpen} onOpenChange={setBriefingOpen} title="Export BGB Briefing" wide>
+        <div className="bgb-briefing-export">
+          <div className="bgb-briefing-style" role="group" aria-label="Briefing image layout">
+            <button type="button" className={briefingStyle === 'battle' ? 'active' : ''} aria-pressed={briefingStyle === 'battle'} onClick={() => setBriefingStyle('battle')}>
+              <strong>Battle plan</strong>
+              <small>Groups, tactical map, timeline and reserves</small>
+            </button>
+            <button type="button" className={briefingStyle === 'roster' ? 'active' : ''} aria-pressed={briefingStyle === 'roster'} onClick={() => setBriefingStyle('roster')}>
+              <strong>Roster board</strong>
+              <small>Six tactical groups and reserve list</small>
+            </button>
+          </div>
+          <div className="bgb-briefing-preview">
+            <canvas ref={briefingCanvasRef} aria-label={`${team.name} ${briefingStyle} briefing preview`} />
+          </div>
+          <div className="actions">
+            <Button variant="secondary" onClick={() => setBriefingOpen(false)}>
+              Cancel
+            </Button>
+            <Button onClick={exportBriefing}>
+              <Download />
+              Download PNG
+            </Button>
+          </div>
         </div>
-        <span>Drag to pan · Pinch or scroll to zoom</span>
-        <Button variant="secondary" disabled={!tacticalGroups.length} onClick={() => setBriefingOpen(true)}><ImageDown />Briefing Image</Button>
-        <Button onClick={exportPng}><Download />Export PNG</Button>
-      </div>
-      <section className="bgb-timeline" aria-label="Match timeline">
-        <div className="bgb-timeline-head">
-          <strong>{minute === 0 ? 'Start' : `${clock.remainingLabel} remaining`} · {phase.name}</strong>
-          <small>{clock.start ? `Event starts ${clock.start}` : 'Set an event start time'} · +{clock.elapsedLabel} after start{clock.current ? ` · ${clock.current}` : ''}</small>
+      </Modal>
+      <Modal
+        open={canEdit && Boolean(replacement)}
+        onOpenChange={(open) => {
+          if (!open) setReplacement(undefined)
+        }}
+        title="Replace Player"
+      >
+        <div className="bgb-replacement">
+          <p>
+            {selected && nameOf(selected.occupant)} · {team.name} · {minute === BGB_PRE_START ? 'Pre-Start' : formatBgbMinute(minute)}
+          </p>
+          <p>The reserve takes this slot’s position and remaining tasks from the selected minute.</p>
+          <label>
+            Available reserve
+            <NativeSelect
+              value={replacement?.reserveId ?? ''}
+              onChange={(event) => {
+                const value = event.target.value
+                setReplacement((current) => (current ? { ...current, reserveId: value } : undefined))
+              }}
+            >
+              <option value="">Select reserve</option>
+              {availableReserves.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {nameOf(item)} ({formatPower(powerOf(item))})
+                </option>
+              ))}
+            </NativeSelect>
+          </label>
+          <div className="actions">
+            <Button variant="secondary" onClick={() => setReplacement(undefined)}>
+              Cancel
+            </Button>
+            <Button disabled={!replacement?.reserveId} onClick={confirmReplacement}>
+              Confirm replacement
+            </Button>
+          </div>
         </div>
-        <input type="range" min="0" max={timing.end} step="1" value={minute} aria-label="Match timeline" aria-valuetext={`${clock.remainingLabel} remaining · ${clock.elapsedLabel} after start · ${phase.name}`} onChange={event => selectMinute(Number(event.target.value))} />
-        <div className="bgb-phases">
-          {phases.map(item => <button key={item.index} type="button" aria-pressed={phase.index === item.index} onClick={() => selectMinute(item.minute)}><b>{item.minute === 0 ? 'START' : `${remainingAt(item.minute)} LEFT`}</b>{item.name}<small>+{formatBgbMinute(item.minute)} from start</small></button>)}
-        </div>
-        <p>{team.strategy?.length ? phase.instruction : 'Generate an opening plan to add positions and tasks to the timeline.'}</p>
-      </section>
-      {selected && <section className="bgb-selection" aria-label="Selected player assignment">
-        <div><strong>{nameOf(selected.occupant)}</strong>
-          <small>{selected.point ? `${formatBlackGoldGamePoint(selected.point)} · ` : ''}{selected.task}</small>
-        </div>
-        <div className="bgb-selection-actions">
-          {editableOpening && minute === 0 && selected.point && <>
-            <Button variant="secondary" aria-pressed={Boolean(selected.slot.positionLocked)} onClick={() => updateTeam(current => ({
-              ...current,
-              participants: current.participants.map(item => item.id === selected.slot.id ? { ...item, positionLocked: !item.positionLocked } : item),
-            }))}>{selected.slot.positionLocked ? <Unlock /> : <Lock />}{selected.slot.positionLocked ? 'Unlock position' : 'Lock position'}</Button>
-            <Button variant="secondary" aria-pressed={mode === 'move'} disabled={selected.slot.positionLocked} onClick={() => setMode(mode === 'move' ? 'view' : 'move')}><Pencil />Move</Button>
-          </>}
-          {canEdit && <Button variant="secondary" disabled={!availableReserves.length} onClick={() => setReplacement({ slotId: selected.slot.id, reserveId: '' })}><Users />Replace Player</Button>}
-        </div>
-      </section>}
-      <div ref={wrapRef} className={`map-canvas-wrap bgb-canvas-wrap mode-${mode === 'move' ? 'edit' : mode}`}>
-        <canvas ref={canvasRef} aria-label="Black Gold Battlefield plan map" onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={cancelPointer} onLostPointerCapture={cancelPointer} onContextMenu={event => event.preventDefault()} />
-      </div>
-    </section>
-    <Modal open={briefingOpen} onOpenChange={setBriefingOpen} title="Export BGB Briefing" wide>
-      <div className="bgb-briefing-export">
-        <div className="bgb-briefing-style" role="group" aria-label="Briefing image layout">
-          <button type="button" className={briefingStyle === 'battle' ? 'active' : ''} aria-pressed={briefingStyle === 'battle'} onClick={() => setBriefingStyle('battle')}>
-            <strong>Battle plan</strong><small>Groups, tactical map, timeline and reserves</small>
-          </button>
-          <button type="button" className={briefingStyle === 'roster' ? 'active' : ''} aria-pressed={briefingStyle === 'roster'} onClick={() => setBriefingStyle('roster')}>
-            <strong>Roster board</strong><small>Six tactical groups and reserve list</small>
-          </button>
-        </div>
-        <div className="bgb-briefing-preview"><canvas ref={briefingCanvasRef} aria-label={`${team.name} ${briefingStyle} briefing preview`} /></div>
-        <div className="actions"><Button variant="secondary" onClick={() => setBriefingOpen(false)}>Cancel</Button><Button onClick={exportBriefing}><Download />Download PNG</Button></div>
-      </div>
-    </Modal>
-    <Modal open={canEdit && Boolean(replacement)} onOpenChange={open => { if (!open) setReplacement(undefined) }} title="Replace Player">
-      <div className="bgb-replacement">
-        <p>{selected && nameOf(selected.occupant)} · {team.name} · {formatBgbMinute(minute)}</p>
-        <p>The reserve takes this slot’s position and remaining tasks from the selected minute.</p>
-        <label>Available reserve<NativeSelect value={replacement?.reserveId ?? ''} onChange={event => {
-          const value = event.target.value
-          setReplacement(current => current ? { ...current, reserveId: value } : undefined)
-        }}><option value="">Select reserve</option>{availableReserves.map(item => <option key={item.id} value={item.id}>{nameOf(item)} ({formatPower(powerOf(item))})</option>)}</NativeSelect></label>
-        <div className="actions"><Button variant="secondary" onClick={() => setReplacement(undefined)}>Cancel</Button><Button disabled={!replacement?.reserveId} onClick={confirmReplacement}>Confirm replacement</Button></div>
-      </div>
-    </Modal>
-  </main>
+      </Modal>
+    </main>
+  )
 }

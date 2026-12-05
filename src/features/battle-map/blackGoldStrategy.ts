@@ -1,15 +1,27 @@
 import type { BlackGoldAssignment, BlackGoldParticipant, BlackGoldTeam } from "../../types";
-import {
-  BLACK_GOLD_BASES, BGB_GRID_SIZE, landingSlots, validateOpeningPosition, validateBlackGoldPosition,
-  type BlackGoldBaseSide, type BlackGoldPoint,
-} from "./blackGoldGeometry";
+import { BLACK_GOLD_BASES, BGB_GRID_SIZE, landingSlots, validateOpeningPosition, validateBlackGoldPosition, type BlackGoldBaseSide, type BlackGoldPoint } from "./blackGoldGeometry";
 import { BLACK_GOLD_OBJECTIVES } from "./blackGoldGeometry";
 
 export const BGB_PLAN_END = 30;
-export interface BgbTiming { objectives: number; center: number; finalPush: number; end: number }
-export const BGB_DEFAULT_TIMING: BgbTiming = { objectives: 5, center: 15, finalPush: 25, end: BGB_PLAN_END };
+export const BGB_PRE_START = -1;
+export interface BgbTiming {
+  objectives: number;
+  center: number;
+  finalPush: number;
+  end: number;
+}
+export const BGB_DEFAULT_TIMING: BgbTiming = {
+  objectives: 5,
+  center: 15,
+  finalPush: 25,
+  end: BGB_PLAN_END,
+};
 
-type LegacyTiming = Partial<BgbTiming> & { buildings?: number; firstBall?: number; secondBall?: number };
+type LegacyTiming = Partial<BgbTiming> & {
+  buildings?: number;
+  firstBall?: number;
+  secondBall?: number;
+};
 
 /** Accepts plans saved before the objective rename (buildings / firstBall / secondBall). */
 export function normalizeBgbTiming(timing?: LegacyTiming): BgbTiming {
@@ -23,19 +35,49 @@ export function normalizeBgbTiming(timing?: LegacyTiming): BgbTiming {
 }
 
 export const BGB_PHASES = [
-  { minute: 0, name: "Opening", instruction: "Fill your 6 × 6 base landing zone. Groups wait for the gates." },
-  { minute: 5, name: "Objectives", instruction: "Capture or support your assigned building when objectives unlock." },
-  { minute: 12, name: "Center Prep", instruction: "Center crew stages next to the Rare Earth Factory by 13:00. Other players hold their objectives." },
-  { minute: 15, name: "Rare Earth", instruction: "The Rare Earth Factory is the main prize. Secure it and hold the middle." },
-  { minute: 17, name: "Control", instruction: "Return to your objectives and reinforce contested buildings." },
-  { minute: 22, name: "Final Prep", instruction: "Center crew stages next to the Rare Earth Factory by 23:00. Other players hold their objectives." },
-  { minute: 25, name: "Final Push", instruction: "Push every objective and keep the Rare Earth Factory through the finish." },
+  {
+    minute: BGB_PRE_START,
+    name: "Pre-Start",
+    instruction: "Fill your 6 × 6 base landing zone and confirm every tactical group before the gates open.",
+  },
+  {
+    minute: 0,
+    name: "Start",
+    instruction: "Groups leave HQ and spread to their assigned Oil Refineries.",
+  },
+  {
+    minute: 5,
+    name: "Objectives",
+    instruction: "Capture or support your assigned building when objectives unlock.",
+  },
+  {
+    minute: 12,
+    name: "Center Prep",
+    instruction: "Center crew stages next to the Rare Earth Factory by 13:00. Other players hold their objectives.",
+  },
+  {
+    minute: 15,
+    name: "Rare Earth",
+    instruction: "The Rare Earth Factory is the main prize. Secure it and hold the middle.",
+  },
+  {
+    minute: 17,
+    name: "Control",
+    instruction: "Return to your objectives and reinforce contested buildings.",
+  },
+  {
+    minute: 22,
+    name: "Final Prep",
+    instruction: "Center crew stages next to the Rare Earth Factory by 23:00. Other players hold their objectives.",
+  },
+  {
+    minute: 25,
+    name: "Final Push",
+    instruction: "Push every objective and keep the Rare Earth Factory through the finish.",
+  },
 ] as const;
 
-const refineryOrder = [
-  "oil-refinery-west", "oil-refinery-north-west", "oil-refinery-north-east",
-  "oil-refinery-east", "oil-refinery-south-east", "oil-refinery-south-west",
-] as const;
+const refineryOrder = ["oil-refinery-west", "oil-refinery-north-west", "oil-refinery-north-east", "oil-refinery-east", "oil-refinery-south-east", "oil-refinery-south-west"] as const;
 const squadColors = ["#f5b462", "#67d4c3", "#a7abff", "#f78b9a", "#8fd995", "#76c3f5"];
 const buildingJobs = [
   ["military-base-north-west", "Capture"],
@@ -46,28 +88,34 @@ const buildingJobs = [
   ["field-hospital-south", "Capture"],
 ] as const;
 const mirroredObjective: Record<string, string> = {
-  "oil-refinery-west": "oil-refinery-east", "oil-refinery-east": "oil-refinery-west",
-  "oil-refinery-north-west": "oil-refinery-south-east", "oil-refinery-south-east": "oil-refinery-north-west",
-  "oil-refinery-north-east": "oil-refinery-south-west", "oil-refinery-south-west": "oil-refinery-north-east",
-  "military-base-north-west": "military-base-south-east", "military-base-south-east": "military-base-north-west",
-  "field-hospital-north": "field-hospital-south", "field-hospital-south": "field-hospital-north",
+  "oil-refinery-west": "oil-refinery-east",
+  "oil-refinery-east": "oil-refinery-west",
+  "oil-refinery-north-west": "oil-refinery-south-east",
+  "oil-refinery-south-east": "oil-refinery-north-west",
+  "oil-refinery-north-east": "oil-refinery-south-west",
+  "oil-refinery-south-west": "oil-refinery-north-east",
+  "military-base-north-west": "military-base-south-east",
+  "military-base-south-east": "military-base-north-west",
+  "field-hospital-north": "field-hospital-south",
+  "field-hospital-south": "field-hospital-north",
   "rare-earth-factory": "rare-earth-factory",
 };
-const objectives = new Map(BLACK_GOLD_OBJECTIVES.map(value => [value.id, value]));
-const pointOf = (item: BlackGoldParticipant): BlackGoldPoint | undefined =>
-  item.x === undefined || item.y === undefined ? undefined : { x: item.x, y: item.y };
+const objectives = new Map(BLACK_GOLD_OBJECTIVES.map((value) => [value.id, value]));
+const pointOf = (item: BlackGoldParticipant): BlackGoldPoint | undefined => (item.x === undefined || item.y === undefined ? undefined : { x: item.x, y: item.y });
 
 export const ownBaseSide = (team: BlackGoldTeam): BlackGoldBaseSide => team.ownBase ?? "south-west";
 export const ownBasePoint = (team: BlackGoldTeam) => BLACK_GOLD_BASES[ownBaseSide(team)];
-export const enemyBasePoint = (team: BlackGoldTeam) =>
-  BLACK_GOLD_BASES[ownBaseSide(team) === "south-west" ? "north-east" : "south-west"];
+export const enemyBasePoint = (team: BlackGoldTeam) => BLACK_GOLD_BASES[ownBaseSide(team) === "south-west" ? "north-east" : "south-west"];
 /** Rotate a plan target 180° when the team plays from the north-east base. */
-const orient = (id: string, side: BlackGoldBaseSide) => side === "north-east" ? mirroredObjective[id] ?? id : id;
+const orient = (id: string, side: BlackGoldBaseSide) => (side === "north-east" ? (mirroredObjective[id] ?? id) : id);
 
 export const blackGoldObjectiveName = (id: string) => {
   if (id === "rare-earth-factory") return "Rare Earth Factory";
-  const direction = id.replace(/^(oil-refinery-|field-hospital-|military-base-|base-)/, "")
-    .split("-").map(part => part[0].toUpperCase() + part.slice(1)).join("-");
+  const direction = id
+    .replace(/^(oil-refinery-|field-hospital-|military-base-|base-)/, "")
+    .split("-")
+    .map((part) => part[0].toUpperCase() + part.slice(1))
+    .join("-");
   const name = objectives.get(id)?.name ?? "";
   return direction && name ? `${direction} ${name}` : name || direction;
 };
@@ -123,30 +171,26 @@ export function bgbClock(eventTime: string, minute: number, end: number): BgbClo
 }
 
 export function validateBgbTiming(timing: BgbTiming) {
-  return Object.values(timing).every(Number.isInteger) &&
-    timing.objectives >= 1 && timing.objectives < timing.center - 3 &&
-    timing.center + 2 < timing.finalPush - 3 &&
-    timing.finalPush < timing.end && timing.end <= 90;
+  return Object.values(timing).every(Number.isInteger) && timing.objectives >= 1 && timing.objectives < timing.center - 3 && timing.center + 2 < timing.finalPush - 3 && timing.finalPush < timing.end && timing.end <= 90;
 }
 
 export function bgbPhases(timing: BgbTiming = BGB_DEFAULT_TIMING) {
   const { objectives: unlock, center, finalPush } = timing;
-  const minutes = [0, unlock, center - 3, center, center + 2, finalPush - 3, finalPush];
+  const minutes = [BGB_PRE_START, 0, unlock, center - 3, center, center + 2, finalPush - 3, finalPush];
   return BGB_PHASES.map((phase, index) => ({
     ...phase,
     index,
     minute: minutes[index],
-    instruction: index === 2 ? phase.instruction.replace("13:00", formatBgbMinute(center - 2))
-      : index === 5 ? phase.instruction.replace("23:00", formatBgbMinute(finalPush - 2))
-      : phase.instruction,
+    instruction: index === 3 ? phase.instruction.replace("13:00", formatBgbMinute(center - 2)) : index === 6 ? phase.instruction.replace("23:00", formatBgbMinute(finalPush - 2)) : phase.instruction,
   }));
 }
 
-function findPlot(
-  center: BlackGoldPoint, toward: BlackGoldPoint, placed: BlackGoldParticipant[],
-): BlackGoldPoint | undefined {
-  const best = { x: center.x + Math.sign(toward.x - center.x) * 3, y: center.y + Math.sign(toward.y - center.y) * 3 };
-  for (const radius of [6, 12, BGB_GRID_SIZE]) {
+function findPlot(center: BlackGoldPoint, toward: BlackGoldPoint, placed: BlackGoldParticipant[], preferredDistance = 3): BlackGoldPoint | undefined {
+  const best = {
+    x: center.x + Math.sign(toward.x - center.x) * preferredDistance,
+    y: center.y + Math.sign(toward.y - center.y) * preferredDistance,
+  };
+  for (const radius of [Math.max(6, preferredDistance), 12, BGB_GRID_SIZE]) {
     let nearest: BlackGoldPoint | undefined;
     let nearestDistance = Infinity;
     for (let y = Math.max(1, center.y - radius); y <= Math.min(BGB_GRID_SIZE - 2, center.y + radius); y++) {
@@ -163,7 +207,7 @@ function findPlot(
 }
 
 export function generateBlackGoldOpening(team: BlackGoldTeam, power: (participant: BlackGoldParticipant) => number) {
-  const active = team.participants.filter(item => item.role === "active");
+  const active = team.participants.filter((item) => item.role === "active");
   const side = ownBaseSide(team);
   const slots = landingSlots(side);
   const squadTarget = (index: number) => orient(refineryOrder[index], side);
@@ -181,7 +225,7 @@ export function generateBlackGoldOpening(team: BlackGoldTeam, power: (participan
   const ranked = [...active].sort((a, b) => power(b) - power(a) || a.id.localeCompare(b.id));
   const capacity = Math.ceil(active.length / squads.length);
 
-  function addToSquad(squad: typeof squads[number], item: BlackGoldParticipant) {
+  function addToSquad(squad: (typeof squads)[number], item: BlackGoldParticipant) {
     squad.members.push(item);
     squad.power += power(item);
   }
@@ -206,37 +250,36 @@ export function generateBlackGoldOpening(team: BlackGoldTeam, power: (participan
     addToSquad(nearestSquad(point), item);
   }
 
-  for (const item of ranked.filter(player => !lockedIds.has(player.id))) {
-    const available = squads.filter(squad => squad.members.length < capacity);
-    const target = [...(available.length ? available : squads)].sort(
-      (a, b) => Number(Boolean(a.members.length)) - Number(Boolean(b.members.length)) ||
-        a.power - b.power || a.members.length - b.members.length,
-    )[0];
-    const slot = slots.find(candidate => !usedSlots.has(slotKey(candidate)));
+  for (const item of ranked.filter((player) => !lockedIds.has(player.id))) {
+    const available = squads.filter((squad) => squad.members.length < capacity);
+    const target = [...(available.length ? available : squads)].sort((a, b) => Number(Boolean(a.members.length)) - Number(Boolean(b.members.length)) || a.power - b.power || a.members.length - b.members.length)[0];
+    const slot = slots.find((candidate) => !usedSlots.has(slotKey(candidate)));
     if (!slot) throw new Error(`No landing plot was available for ${item.name}.`);
     usedSlots.add(slotKey(slot));
     addToSquad(target, { ...item, ...slot });
   }
 
-  const assignments = squads.flatMap(squad => {
+  const assignments = squads.flatMap((squad) => {
     const group = [...squad.members].sort((a, b) => power(b) - power(a) || a.id.localeCompare(b.id));
     const [building, action] = squad.job;
     return group.map((item, index): BlackGoldAssignment => ({
       participantId: item.id,
       refineryId: squad.id,
       centerCrew: index === 0 && group.length >= 2,
-      ...(index === (group.length >= 3 ? 1 : 0) && group.length >= 2
-        ? { buildingId: building, buildingAction: action }
-        : {}),
+      ...(index === (group.length >= 3 ? 1 : 0) && group.length >= 2 ? { buildingId: building, buildingAction: action } : {}),
       ...(building === orient("field-hospital-south", side) && group.length >= 4 && index === 2
-        ? { buildingId: orient("military-base-south-east", side), buildingAction: "Support" }
+        ? {
+            buildingId: orient("military-base-south-east", side),
+            buildingAction: "Support",
+          }
         : {}),
     }));
   });
-  const byId = new Map(squads.flatMap(squad => squad.members.map(item => [
-    item.id, { ...item, color: squad.color },
-  ] as const)));
-  return { participants: team.participants.map(item => byId.get(item.id) ?? item), strategy: assignments };
+  const byId = new Map(squads.flatMap((squad) => squad.members.map((item) => [item.id, { ...item, color: squad.color }] as const)));
+  return {
+    participants: team.participants.map((item) => byId.get(item.id) ?? item),
+    strategy: assignments,
+  };
 }
 
 export interface BlackGoldPlanRow {
@@ -248,20 +291,33 @@ export interface BlackGoldPlanRow {
 }
 
 function placementsAt(team: BlackGoldTeam, minute: number) {
-  const active = team.participants.filter(item => item.role === "active");
+  const active = team.participants.filter((item) => item.role === "active");
   const hq = ownBasePoint(team);
-  const jobs = new Map(team.strategy?.map(item => [item.participantId, item]));
+  const jobs = new Map(team.strategy?.map((item) => [item.participantId, item]));
   const timing = normalizeBgbTiming(team.timing);
-  const centerPrep = minute >= timing.center - 3;
-  const centerLive = minute >= timing.center;
-  const orders = active.map(slot => {
+  const firstCenterPrep = minute >= timing.center - 3 && minute < timing.center;
+  const firstCenterLive = minute >= timing.center && minute < timing.center + 2;
+  const finalCenterPrep = minute >= timing.finalPush - 3 && minute < timing.finalPush;
+  const finalCenterLive = minute >= timing.finalPush;
+  const centerPrep = firstCenterPrep || finalCenterPrep;
+  const centerLive = firstCenterLive || finalCenterLive;
+  type PlacementOrder = {
+    slot: BlackGoldParticipant;
+    target?: BlackGoldPoint;
+    toward?: BlackGoldPoint;
+    preferredDistance?: number;
+    task: string;
+  };
+  const orders: PlacementOrder[] = active.map((slot) => {
     const job = jobs.get(slot.id);
     if (!job || !pointOf(slot)) return { slot, task: "No tactical assignment" };
     const hold = `Hold ${blackGoldObjectiveName(job.refineryId)}`;
-    if (centerPrep && job.centerCrew) {
+    if ((centerPrep || centerLive) && job.centerCrew) {
       return {
         slot,
         target: objectives.get("rare-earth-factory"),
+        toward: objectives.get(job.refineryId),
+        preferredDistance: centerLive ? 3 : 8,
         task: centerLive ? "Secure the Rare Earth Factory and hold the middle" : `Stage next to the Rare Earth Factory by ${formatBgbMinute(timing.center - 2)}`,
       };
     }
@@ -279,53 +335,66 @@ function placementsAt(team: BlackGoldTeam, minute: number) {
         task: hold,
       };
     }
-    return { slot, task: hold };
+    if (minute >= 0) {
+      return {
+        slot,
+        target: objectives.get(job.refineryId),
+        task: `Stage at ${blackGoldObjectiveName(job.refineryId)} until objectives unlock`,
+      };
+    }
+    return { slot, task: "Hold the assigned HQ landing plot until Start" };
   });
-  const placed = orders.filter(order => !order.target).map(order => order.slot);
+  const placed = orders.filter((order) => !order.target).map((order) => order.slot);
   const result = new Map<string, { point?: BlackGoldPoint; task: string }>();
   for (const order of orders) {
-    const plot = order.target ? findPlot(order.target, hq, placed) : undefined;
+    const plot = order.target ? findPlot(order.target, order.toward ?? hq, placed, order.preferredDistance) : undefined;
     if (plot) placed.push({ ...order.slot, ...plot });
-    result.set(order.slot.id, { point: plot ?? pointOf(order.slot), task: order.task });
+    result.set(order.slot.id, {
+      point: plot ?? pointOf(order.slot),
+      task: order.task,
+    });
   }
   return result;
 }
 
 export function blackGoldPlanAt(team: BlackGoldTeam, minute: number): BlackGoldPlanRow[] {
   const phases = bgbPhases(normalizeBgbTiming(team.timing));
-  const phase = [...phases].reverse().find(item => item.minute <= minute) ?? phases[0];
+  const phase = [...phases].reverse().find((item) => item.minute <= minute) ?? phases[0];
   const current = placementsAt(team, phase.minute);
-  const previous = phase.minute ? placementsAt(team, phase.minute - 1) : current;
-  const members = new Map(team.participants.map(item => [item.id, item]));
-  return team.participants.filter(item => item.role === "active").map(slot => {
-    const substitutions = team.substitutions?.filter(change => change.slotId === slot.id && change.minute <= minute) ?? [];
-    const replacement = substitutions.reduce<typeof substitutions[number] | undefined>(
-      (latest, change) => !latest || change.minute >= latest.minute ? change : latest, undefined,
-    );
-    const order = current.get(slot.id)!;
-    const before = previous.get(slot.id)?.point;
-    const after = order.point;
-    const moved = before && after && (before.x !== after.x || before.y !== after.y);
-    return {
-      slot,
-      occupant: (replacement && members.get(replacement.reserveId)) || slot,
-      ...order,
-      route: moved ? { from: before, to: after } : undefined,
-    };
-  });
+  const previous = phase.minute > BGB_PRE_START ? placementsAt(team, phase.minute - 1) : current;
+  const members = new Map(team.participants.map((item) => [item.id, item]));
+  return team.participants
+    .filter((item) => item.role === "active")
+    .map((slot) => {
+      const substitutions = team.substitutions?.filter((change) => change.slotId === slot.id && change.minute <= minute) ?? [];
+      const replacement = substitutions.reduce<(typeof substitutions)[number] | undefined>((latest, change) => (!latest || change.minute >= latest.minute ? change : latest), undefined);
+      const order = current.get(slot.id)!;
+      const before = previous.get(slot.id)?.point;
+      const after = order.point;
+      const moved = before && after && (before.x !== after.x || before.y !== after.y);
+      return {
+        slot,
+        occupant: (replacement && members.get(replacement.reserveId)) || slot,
+        ...order,
+        route: moved ? { from: before, to: after } : undefined,
+      };
+    });
 }
 
 export function reserveOptions(team: BlackGoldTeam) {
-  const used = new Set(team.substitutions?.map(change => change.reserveId));
-  return team.participants.filter(item => item.role === "reserve" && !used.has(item.id));
+  const used = new Set(team.substitutions?.map((change) => change.reserveId));
+  return team.participants.filter((item) => item.role === "reserve" && !used.has(item.id));
 }
 
 export function replaceBlackGoldPlayer(team: BlackGoldTeam, slotId: string, reserveId: string, minute: number): BlackGoldTeam {
   if (!Number.isInteger(minute) || minute < 0 || minute > normalizeBgbTiming(team.timing).end) throw new Error("Invalid match minute.");
-  if (!team.participants.some(item => item.id === slotId && item.role === "active")) throw new Error("Choose an active roster slot.");
-  if (!reserveOptions(team).some(item => item.id === reserveId)) throw new Error("Choose an available reserve from this team.");
-  if (team.substitutions?.some(change => change.slotId === slotId && change.minute > minute)) {
+  if (!team.participants.some((item) => item.id === slotId && item.role === "active")) throw new Error("Choose an active roster slot.");
+  if (!reserveOptions(team).some((item) => item.id === reserveId)) throw new Error("Choose an available reserve from this team.");
+  if (team.substitutions?.some((change) => change.slotId === slotId && change.minute > minute)) {
     throw new Error("This slot already has a later replacement. Select that minute or a later one.");
   }
-  return { ...team, substitutions: [...(team.substitutions ?? []), { slotId, reserveId, minute }] };
+  return {
+    ...team,
+    substitutions: [...(team.substitutions ?? []), { slotId, reserveId, minute }],
+  };
 }

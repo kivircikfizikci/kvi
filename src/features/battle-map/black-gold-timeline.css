@@ -15,17 +15,17 @@
 
 .bgb-timeline-head strong {
   color: #ffd59b;
-  font-size: .87rem;
+  font-size: 0.87rem;
   font-variant-numeric: tabular-nums;
 }
 
 .bgb-timeline-head small,
 .bgb-selection small {
   color: #aab4c2;
-  font-size: .75rem;
+  font-size: 0.75rem;
 }
 
-.bgb-timeline input[type=range] {
+.bgb-timeline input[type="range"] {
   width: 100%;
   height: 28px;
   accent-color: #e6ad56;
@@ -34,7 +34,7 @@
 
 .bgb-phases {
   display: grid;
-  grid-template-columns: repeat(7, minmax(84px, 1fr));
+  grid-template-columns: repeat(8, minmax(84px, 1fr));
   gap: 4px;
   overflow-x: auto;
   padding: 2px;
@@ -47,7 +47,7 @@
   border-radius: 6px;
   background: #0e141d;
   color: #b9c3d0;
-  font-size: .69rem;
+  font-size: 0.69rem;
 }
 
 .bgb-phases b {
@@ -60,15 +60,15 @@
   display: block;
   margin-top: 1px;
   color: #7f8ea2;
-  font-size: .62rem;
+  font-size: 0.62rem;
   font-variant-numeric: tabular-nums;
 }
 
-.bgb-phases button[aria-pressed=true] small {
+.bgb-phases button[aria-pressed="true"] small {
   color: #c7aa7d;
 }
 
-.bgb-phases button[aria-pressed=true] {
+.bgb-phases button[aria-pressed="true"] {
   border-color: #a97938;
   background: #302517;
   color: #ffe2b5;
@@ -78,7 +78,7 @@
 .bgb-replacement p {
   margin: 8px 0 0;
   color: #b9c3d0;
-  font-size: .8rem;
+  font-size: 0.8rem;
   line-height: 1.45;
 }
 
@@ -100,7 +100,7 @@
 }
 
 .bgb-selection strong {
-  font-size: .84rem;
+  font-size: 0.84rem;
 }
 
 .bgb-selection-actions {
@@ -112,14 +112,14 @@
 .bgb-selection-actions .btn {
   min-height: 30px;
   padding: 0 8px;
-  font-size: .7rem;
+  font-size: 0.7rem;
 }
 
 .bgb-replacement label {
   display: grid;
   gap: 6px;
   margin-top: 12px;
-  font-size: .82rem;
+  font-size: 0.82rem;
 }
 
 .bgb-canvas-wrap.mode-view canvas {
@@ -131,7 +131,7 @@
 }
 
 .bgb-row-actions button:disabled {
-  opacity: .4;
+  opacity: 0.4;
   cursor: not-allowed;
 }
 
@@ -142,7 +142,7 @@
 .bgb-timing-settings summary {
   cursor: pointer;
   color: #b9c3d0;
-  font-size: .78rem;
+  font-size: 0.78rem;
 }
 
 .bgb-timing-settings > div {
