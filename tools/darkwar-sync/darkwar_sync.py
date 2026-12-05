@@ -37,6 +37,7 @@ ALLOWED_ORIGINS = {"https://kivircikfizikci.github.io", "http://localhost:5173",
 STATE_DIRECTORY = Path(os.environ.get("LOCALAPPDATA", tempfile.gettempdir())) / "KVIPlannerSync"
 CONNECTION_FILE = STATE_DIRECTORY / "connection.json"
 MUTEX_NAME = "Local\\KVI-DarkWar-Sync-Helper"
+DEFAULT_PKTMON_COMPONENTS = ("nics",)
 
 
 class SyncError(RuntimeError):
@@ -192,6 +193,14 @@ def run(command: list[str]) -> subprocess.CompletedProcess[str]:
     if result.returncode:
         raise SyncError((result.stderr or result.stdout).strip() or f"Command failed: {command[0]}")
     return result
+
+
+def pktmon_start_command(etl: Path, components: tuple[str, ...] = DEFAULT_PKTMON_COMPONENTS) -> list[str]:
+    return [
+        "pktmon", "start", "--capture", "--comp", *components,
+        "--pkt-size", "0", "--file-name", str(etl), "--file-size", "128",
+        "--log-mode", "circular",
+    ]
 
 
 def remove_capture_filter():
@@ -425,6 +434,53 @@ def reassembled_directional_streams(pcap: Path):
                     data[start + index], covered[start + index] = value, 1
         streams.append((key, bytes(data)))
     return streams
+
+
+def tcp_sequence_gap_stats(segments: list[tuple[int, bytes]]) -> dict[str, int]:
+    """Report missing bytes between captured TCP payload segments."""
+    cursor = None
+    gap_count = gap_bytes = largest_gap = 0
+    for sequence, payload in sorted(segments, key=lambda item: (item[0], -len(item[1]))):
+        if not payload:
+            continue
+        if cursor is None:
+            cursor = sequence + len(payload)
+            continue
+        if sequence > cursor:
+            gap = sequence - cursor
+            gap_count += 1
+            gap_bytes += gap
+            largest_gap = max(largest_gap, gap)
+        cursor = max(cursor, sequence + len(payload))
+    return {"count": gap_count, "bytes": gap_bytes, "largest": largest_gap}
+
+
+def tcp_stream_gap_summary(pcap: Path) -> dict[str, dict[str, int]]:
+    """Measure stream integrity; one missing range breaks an encrypted response."""
+    grouped: dict[tuple[bytes, bytes, int, int], list[tuple[int, bytes]]] = {}
+    for packet in pcapng_packets(pcap):
+        segment = tcp_segment(packet)
+        if not segment:
+            continue
+        source_ip, destination_ip, source_port, destination_port, sequence, payload = segment
+        if GAME_PORT not in (source_port, destination_port) or not payload:
+            continue
+        grouped.setdefault(
+            (source_ip, destination_ip, source_port, destination_port), [],
+        ).append((sequence, payload))
+    summary = {
+        "server": {"count": 0, "bytes": 0, "largest": 0},
+        "client": {"count": 0, "bytes": 0, "largest": 0},
+    }
+    for stream_key, segments in grouped.items():
+        direction = "server" if stream_key[2] == GAME_PORT else "client"
+        stats = tcp_sequence_gap_stats(segments)
+        summary[direction]["count"] += stats["count"]
+        summary[direction]["bytes"] += stats["bytes"]
+        summary[direction]["largest"] = max(
+            summary[direction]["largest"], stats["largest"],
+        )
+    return summary
 
 
 def chained_server_frames(stream: bytes, limit: int | None = None):
@@ -739,6 +795,7 @@ def extract_game_data(pcap: Path, allow_partial: bool = False, analysis_archive:
         "decodedResponses": decoded_responses,
         "recognizedResponses": sorted(responses.keys()),
         "requestedCommands": sorted(request_commands),
+        "tcpStreamGaps": tcp_stream_gap_summary(pcap),
         "missing": [name for name, present in (("allianceMembers", alliance_captured), ("statePlayers", bool(server_rows)), ("stateAlliances", bool(alliance_rows))) if not present],
     }
     if analysis_archive is not None:
@@ -803,6 +860,14 @@ def merge_game_data_results(sources: list[tuple[str, dict]]) -> dict:
     summaries = [(name, source.get("captureSummary", {})) for name, source in sources]
     requested = sorted({command for _name, summary in summaries for command in summary.get("requestedCommands", [])})
     recognized = sorted({command for _name, summary in summaries for command in summary.get("recognizedResponses", [])})
+    capture_gaps = {
+        name: summary.get("tcpStreamGaps", {})
+        for name, summary in summaries
+    }
+    server_gap_bytes = sum(
+        int(gaps.get("server", {}).get("bytes") or 0)
+        for gaps in capture_gaps.values()
+    )
     result["captureSummary"] = {
         "allianceMembers": len(players),
         "statePlayers": len(player_ranking),
@@ -814,6 +879,8 @@ def merge_game_data_results(sources: list[tuple[str, dict]]) -> dict:
         "decodedResponses": sum(int(summary.get("decodedResponses") or 0) for _name, summary in summaries),
         "recognizedResponses": recognized,
         "requestedCommands": requested,
+        "captureGaps": capture_gaps,
+        "serverGapBytes": server_gap_bytes,
         "captureSources": [{"name": name, "summary": summary} for name, summary in summaries],
         "missing": [name for name, present in (("allianceMembers", bool(players)), ("statePlayers", bool(player_ranking)), ("stateAlliances", bool(alliance_ranking))) if not present],
     }
@@ -902,6 +969,7 @@ class CaptureService:
         self.raw_pcap = Path(self.directory.name) / "raw-ip-capture.pcapng"
         self.raw_capture = RawIpCapture(self.raw_pcap)
         self.capturing, self.lock = False, threading.Lock()
+        self.capture_components = DEFAULT_PKTMON_COMPONENTS
 
     def start(self):
         with self.lock:
@@ -919,17 +987,28 @@ class CaptureService:
                 print("[RAW CAPTURE WARNING] Windows raw capture was unavailable; using PktMon fallback.", flush=True)
             if server_addresses:
                 for index, address in enumerate(server_addresses):
-                    run(["pktmon", "filter", "add", f"KVI-DarkWar-{index + 1}", "-i", address, "-t", "TCP"])
+                    run([
+                        "pktmon", "filter", "add", f"KVI-DarkWar-{index + 1}",
+                        "-i", address, "-t", "TCP", "-p", str(GAME_PORT),
+                    ])
                 print(f"[CAPTURE TARGET] {', '.join(server_addresses)}", flush=True)
             else:
                 run(["pktmon", "filter", "add", "KVI-DarkWar", "-t", "TCP", "-p", str(GAME_PORT)])
                 print("[CAPTURE TARGET] Game port fallback", flush=True)
             try:
-                run(["pktmon", "start", "--capture", "--comp", "all", "--pkt-size", "0", "--file-name", str(self.etl), "--file-size", "128", "--log-mode", "circular"])
-            except Exception:
-                self.raw_capture.stop()
-                remove_capture_filter()
-                raise
+                self.capture_components = DEFAULT_PKTMON_COMPONENTS
+                run(pktmon_start_command(self.etl, self.capture_components))
+                print("[CAPTURE MODE] NIC-level capture (complete TCP streams)", flush=True)
+            except SyncError as nic_error:
+                print(f"[CAPTURE MODE WARNING] NIC capture unavailable: {nic_error}", flush=True)
+                try:
+                    self.capture_components = ("all",)
+                    run(pktmon_start_command(self.etl, self.capture_components))
+                    print("[CAPTURE MODE] Compatibility fallback", flush=True)
+                except Exception:
+                    self.raw_capture.stop()
+                    remove_capture_filter()
+                    raise
             self.capturing = True
             print("\n[CAPTURING] Open Alliance members, State player power and State alliance power screens.", flush=True)
             print("Return to the planner and click Finish & import after all three screens have loaded.\n", flush=True)
@@ -972,6 +1051,7 @@ class CaptureService:
                     source_results.append(("rawIp", extract_game_data(self.raw_pcap, allow_partial=True, analysis_archive=raw_archive)))
                     source_archives["rawIp"] = raw_archive
                 result = merge_game_data_results(source_results)
+                result["captureSummary"]["captureMode"] = " ".join(self.capture_components)
                 analysis_archive = {
                     "source": "dark-war-decoded-analysis",
                     "capturedAt": result["capturedAt"],
@@ -997,9 +1077,13 @@ class CaptureService:
             state_player_count = len(state.get("playerRanking", []))
             state_alliance_count = len(state.get("allianceRanking", []))
             kill_count = len(result.get("statePlayerKillRanking", [])) + len(result.get("stateAllianceKillRanking", []))
+            server_gap_bytes = int(result["captureSummary"].get("serverGapBytes") or 0)
             if not result["players"] and not state_player_count and not state_alliance_count and not kill_count:
                 result["captureSummary"]["warning"] = "Ranking requests were seen, but no complete ranking response was decoded. Reopen the listed screens and wait for each list to finish loading before Finish."
                 print(f"[WARNING] No complete ranking response was decoded. Diagnostics were saved to {pcap_path}.", flush=True)
+            elif result["captureSummary"].get("missing") and server_gap_bytes:
+                result["captureSummary"]["warning"] = f"The Windows capture stream had {server_gap_bytes} missing server bytes. Saved complete categories; retry the red categories in a new capture."
+                print(f"[WARNING] Capture stream had {server_gap_bytes} missing server bytes.", flush=True)
             json_path, _csv_path = save_game_snapshot(result)
             print(f"[SAVED] {json_path}", flush=True)
             print(f"[ANALYSIS SAVED] {analysis_path}", flush=True)

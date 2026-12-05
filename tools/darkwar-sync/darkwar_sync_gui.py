@@ -185,15 +185,25 @@ class SyncWindow:
         dot, detail = self.result_labels["archive"]
         decoded = int(summary.get("decodedResponses") or 0)
         packets = int(summary.get("capturedPackets") or 0)
+        gap_bytes = int(summary.get("serverGapBytes") or 0)
         dot.configure(fg="#61d095" if packets else "#ff6b73")
-        detail.configure(text=f"{packets} packets · {decoded} decoded responses saved", fg="#8ee2b5" if packets else "#ff9ba2")
+        archive_text = f"{packets} packets · {decoded} decoded responses saved"
+        if gap_bytes:
+            archive_text += f" · {gap_bytes} missing server bytes"
+        detail.configure(
+            text=archive_text,
+            fg="#f6bd60" if gap_bytes else ("#8ee2b5" if packets else "#ff9ba2"),
+        )
         core_total = sum(int(summary.get(key) or 0) for key in ("allianceMembers", "statePlayers", "stateAlliances"))
         captured_total = core_total + sum(int(summary.get(key) or 0) for key in ("statePlayerKills", "stateAllianceKills"))
         missing = summary.get("missing", [])
         if not captured_total:
             self.set_status("Capture incomplete", "Ranking requests were seen, but their complete responses were not captured. Reopen each list, wait for it to load, then finish.", "#ff6b73")
         elif missing:
-            self.set_status("Capture partially complete", "Saved everything read. Red rows must be reopened in a new capture.", "#f6bd60")
+            message = "Saved everything read. Red rows must be reopened in a new capture."
+            if gap_bytes:
+                message = "Windows missed part of a large response. NIC capture is active; retry only the red rows."
+            self.set_status("Capture partially complete", message, "#f6bd60")
         else:
             self.set_status("Capture complete", "All core ranking categories were read and saved", "#61d095")
 
