@@ -186,8 +186,10 @@ class SyncWindow:
         decoded = int(summary.get("decodedResponses") or 0)
         packets = int(summary.get("capturedPackets") or 0)
         gap_bytes = int(summary.get("serverGapBytes") or 0)
+        capture_mode = str(summary.get("captureMode") or "")
+        capture_label = "WinDivert + PktMon" if capture_mode.startswith("windivert+") else "PktMon fallback"
         dot.configure(fg="#61d095" if packets else "#ff6b73")
-        archive_text = f"{packets} packets · {decoded} decoded responses saved"
+        archive_text = f"{capture_label} · {packets} packets · {decoded} decoded responses saved"
         if gap_bytes:
             archive_text += f" · {gap_bytes} missing server bytes"
         detail.configure(
