@@ -30,6 +30,7 @@ export interface BlackGoldBriefingCopy {
   ourBase: string
   enemyBase: string
   goldenBall: string
+  refinery: string
   locations: {
     west: string
     northWest: string
@@ -53,7 +54,7 @@ export interface BlackGoldBriefingCopy {
 
 const en: BlackGoldBriefingCopy = {
   darkWar: 'DARK WAR: SURVIVAL',
-  title: 'BLACK & GOLD BATTLEFIELD',
+  title: 'BLACK GOLD BATTLEFIELD',
   serverTime: 'SERVER TIME',
   commandBoard: 'COMMAND BRIEFING',
   tacticalPlan: 'TACTICAL PLAN',
@@ -78,6 +79,7 @@ const en: BlackGoldBriefingCopy = {
   ourBase: 'OUR HQ',
   enemyBase: 'ENEMY HQ',
   goldenBall: 'GOLDEN BALL',
+  refinery: 'REFINERY',
   locations: {
     west: 'West',
     northWest: 'North-West',
@@ -158,6 +160,7 @@ const tr: BlackGoldBriefingCopy = {
   ourBase: 'BİZİM HQ',
   enemyBase: 'RAKİP HQ',
   goldenBall: 'GOLDEN BALL',
+  refinery: 'RAFİNERİ',
   locations: {
     west: 'Batı',
     northWest: 'Kuzey-Batı',

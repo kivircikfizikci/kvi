@@ -571,18 +571,26 @@ export function BlackGoldBattlefield({ canEdit = true, locale = currentSiteLocal
     const mapContext = map.getContext('2d')
     if (mapContext) {
       const briefingCamera = blackGoldExportCamera(map.width, map.height)
-      briefingCamera.zoom *= 0.88
+      briefingCamera.zoom *= 1.18
       renderBlackGoldMap(mapContext, map.width, map.height, briefingCamera, [], {
         exportMode: true,
         teamColor,
         teamName: team.name,
         ownBase,
         objectiveGroups: Object.fromEntries(tacticalGroups.map((group) => [group.id, group.label])),
-        objectiveTitles: copy.objectives,
+        objectiveTitles: {
+          ...copy.objectives,
+          'oil-refinery-west': `A ${copy.locations.west}`,
+          'oil-refinery-north-west': `B ${copy.locations.northWest}`,
+          'oil-refinery-north-east': `C ${copy.locations.northEast}`,
+          'oil-refinery-east': `D ${copy.locations.east}`,
+          'oil-refinery-south-east': `E ${copy.locations.southEast}`,
+          'oil-refinery-south-west': `F ${copy.locations.southWest}`,
+        },
         baseLabels: { own: copy.ourBase, enemy: copy.enemyBase },
-        objectiveScale: 1.8 / 0.88,
-        objectiveTitleScale: 1.25,
-        objectiveGroupScale: 1.2,
+        objectiveScale: 1.8 / 1.18,
+        objectiveTitleScale: 2,
+        objectiveGroupScale: 1.65,
         hideGrid: false,
         hideFieldTint: true,
         hideLandingZones: true,

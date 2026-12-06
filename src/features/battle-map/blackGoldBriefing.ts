@@ -208,12 +208,12 @@ function header(ctx: CanvasRenderingContext2D, width: number, data: BlackGoldBri
 function groupPanel(ctx: CanvasRenderingContext2D, group: BlackGoldBriefingGroup, x: number, y: number, width: number, height: number, copy: BlackGoldBriefingCopy, compact = false, oilRefinery?: HTMLImageElement) {
   panel(ctx, x, y, width, height, group.color)
   if (!compact) {
-    if (oilRefinery) ctx.drawImage(oilRefinery, x + 24, y + 12, 96, 68)
+    if (oilRefinery) ctx.drawImage(oilRefinery, x + 22, y + 8, 112, 78)
     else refineryGlyph(ctx, x + 28, y + 20, .82)
   }
-  const titleX = x + (compact ? 28 : 132)
-  text(ctx, localizedGroupLabel(group, copy).toUpperCase(), titleX, y + (compact ? 24 : 36), width - (compact ? 62 : 155), compact ? 23 : 31, '#fff', 950)
-  text(ctx, localizedObjective(group, copy).toUpperCase(), titleX, y + (compact ? 52 : 72), width - (compact ? 55 : 155), compact ? 13 : 18, group.color, 850)
+  const titleX = x + (compact ? 22 : 146)
+  text(ctx, localizedGroupLabel(group, copy).toUpperCase(), titleX, y + (compact ? 25 : 36), width - (compact ? 44 : 168), compact ? 25 : 35, '#fff', 950)
+  text(ctx, localizedObjective(group, copy).toUpperCase(), titleX, y + (compact ? 54 : 74), width - (compact ? 42 : 168), compact ? 15 : 21, group.color, 850)
   const top = y + (compact ? 68 : 104)
   const availableHeight = Math.max(48, height - (compact ? 78 : 116))
   const lineHeight = Math.min(compact ? 27 : 44, availableHeight / Math.max(1, group.members.length))
@@ -225,8 +225,8 @@ function groupPanel(ctx: CanvasRenderingContext2D, group: BlackGoldBriefingGroup
     ctx.moveTo(x + 27, rowY + lineHeight / 2)
     ctx.lineTo(x + width - 20, rowY + lineHeight / 2)
     ctx.stroke()
-    text(ctx, member.name, x + 20, rowY, width * 0.6, compact ? 16 : 23, '#fff', 850)
-    text(ctx, localizedRole(member, copy), x + width - 16, rowY, width * 0.37, compact ? 11 : 16, '#ffe489', 800, 'right')
+    text(ctx, member.name, x + 20, rowY, width * (compact ? 0.48 : 0.6), compact ? 18 : 27, '#fff', 850)
+    text(ctx, localizedRole(member, copy), x + width - 16, rowY, width * (compact ? 0.39 : 0.37), compact ? 12 : 19, '#ffe489', 800, 'right')
   })
 }
 
@@ -514,7 +514,7 @@ function rosterReservePanel(ctx: CanvasRenderingContext2D, data: BlackGoldBriefi
     const rowX = x + 42 + column * (columnWidth + 22)
     const rowY = y + 128 + row * 48
     text(ctx, `R${index + 1}`, rowX, rowY, 62, 23, GOLD, 950)
-    text(ctx, data.reserves[index] ?? '—', rowX + 70, rowY, columnWidth - 78, 23, '#fff', 850)
+    text(ctx, data.reserves[index] ?? '—', rowX + 70, rowY, columnWidth - 78, 27, '#fff', 850)
     ctx.strokeStyle = 'rgba(255,255,255,.34)'; ctx.lineWidth = 1
     ctx.beginPath(); ctx.moveTo(rowX, rowY + 21); ctx.lineTo(rowX + columnWidth, rowY + 21); ctx.stroke()
   }
@@ -530,7 +530,7 @@ function rosterRoleKey(ctx: CanvasRenderingContext2D, copy: BlackGoldBriefingCop
     const colWidth = contentWidth / 4
     const left = x + 220 + index * colWidth
     if (index) { ctx.strokeStyle = 'rgba(255,197,47,.7)'; ctx.beginPath(); ctx.moveTo(left, y + 24); ctx.lineTo(left, y + height - 24); ctx.stroke() }
-    wrappedText(ctx, `${copy.roles[role]} = ${definition}`, left + 18, y + 39, colWidth - 30, 15, 20, 3, '#fff', 750)
+    wrappedText(ctx, `${copy.roles[role]} = ${definition}`, left + 18, y + 37, colWidth - 30, 18, 23, 3, '#fff', 750)
   })
 }
 
@@ -558,7 +558,7 @@ function battlefieldLegend(data: BlackGoldBriefingData, copy: BlackGoldBriefingC
   const groupLocations = [copy.locations.west, copy.locations.northWest, copy.locations.northEast, copy.locations.east, copy.locations.southEast, copy.locations.southWest]
   const groups = data.groups.slice(0, 6).map((group, index) => ({
     color: group.color,
-    label: `${group.code ?? String.fromCharCode(65 + index)} · ${localizedObjective(group, copy)}`,
+    label: `${group.code ?? String.fromCharCode(65 + index)} ${copy.refinery}`,
     location: groupLocations[index],
     type: 'refinery' as const,
   }))
@@ -631,9 +631,9 @@ function battleRulesPanel(ctx: CanvasRenderingContext2D, copy: BlackGoldBriefing
   goldBar(ctx, x + 26, y + 22, width - 52, 62)
   text(ctx, copy.keyRules, x + width / 2, y + 53, width - 90, 30, '#0b0905', 950, 'center')
   copy.rules.forEach((rule, index) => {
-    const rowY = y + 118 + index * 39
+    const rowY = y + 102 + index * 32
     text(ctx, '✓', x + 38, rowY, 34, 31, GOLD, 950)
-    text(ctx, rule, x + 82, rowY, width - 110, 21, '#fff', 800)
+    text(ctx, rule, x + 82, rowY, width - 110, 22, '#fff', 800)
   })
 }
 
@@ -653,8 +653,8 @@ function battleReserves(ctx: CanvasRenderingContext2D, data: BlackGoldBriefingDa
   const rowHeight = (height - 84) / 10
   for (let index = 0; index < 10; index += 1) {
     const rowY = y + 78 + index * rowHeight + rowHeight / 2
-    text(ctx, `R${index + 1}`, x + 22, rowY, 43, 17, GOLD, 950)
-    text(ctx, data.reserves[index] ?? '—', x + 68, rowY, width - 88, 16, '#fff', 800)
+    text(ctx, `R${index + 1}`, x + 22, rowY, 43, 20, GOLD, 950)
+    text(ctx, data.reserves[index] ?? '—', x + 68, rowY, width - 88, 19, '#fff', 800)
     if (index < 9) {
       ctx.strokeStyle = 'rgba(255,255,255,.24)'
       ctx.lineWidth = 1
@@ -675,11 +675,11 @@ function compactBattleTimeline(ctx: CanvasRenderingContext2D, data: BlackGoldBri
     const pill = ctx.createLinearGradient(x + 18, top, x + 118, top)
     pill.addColorStop(0, '#f2a80f'); pill.addColorStop(.55, '#ffe26a'); pill.addColorStop(1, '#c07708')
     ctx.fillStyle = pill; roundedRect(ctx, x + 18, centerY - 20, 102, 40, 9); ctx.fill()
-    text(ctx, phase.time, x + 69, centerY, 88, 18, '#0d0a06', 950, 'center')
-    text(ctx, phase.name.toUpperCase(), x + 142, centerY, 198, 16, '#fff', 950)
+    text(ctx, phase.time, x + 69, centerY, 88, 20, '#0d0a06', 950, 'center')
+    text(ctx, phase.name.toUpperCase(), x + 142, centerY, 213, 19, '#fff', 950)
     ctx.strokeStyle = GOLD; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(x + 130, centerY - 18); ctx.lineTo(x + 130, centerY + 18); ctx.stroke()
-    ctx.strokeStyle = 'rgba(255,255,255,.42)'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(x + 350, centerY - 20); ctx.lineTo(x + 350, centerY + 20); ctx.stroke()
-    wrappedText(ctx, phase.instruction, x + 366, centerY - 10, width - 384, 13, 16, 3, '#fff', 650)
+    ctx.strokeStyle = 'rgba(255,255,255,.42)'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(x + 365, centerY - 20); ctx.lineTo(x + 365, centerY + 20); ctx.stroke()
+    wrappedText(ctx, phase.instruction, x + 379, centerY - 9, width - 395, 16, 18, 3, '#fff', 650)
     if (index < phases.length - 1) {
       ctx.strokeStyle = 'rgba(255,197,47,.55)'; ctx.lineWidth = 1
       ctx.beginPath(); ctx.moveTo(x + 16, top + rowHeight); ctx.lineTo(x + width - 16, top + rowHeight); ctx.stroke()
@@ -692,14 +692,14 @@ function ballSequence(ctx: CanvasRenderingContext2D, copy: BlackGoldBriefingCopy
   const labelWidth = 132
   goldBar(ctx, x + 14, y + 12, labelWidth, 52)
   text(ctx, `${label}:`, x + 14 + labelWidth / 2, y + 38, labelWidth - 20, 19, '#0b0905', 950, 'center')
-  text(ctx, `${copy.secureBall.replace(/ THE BALL$/i, '')}  →  ${copy.escortBall}  →  ${copy.yourHq}`, x + 164, y + 38, width - 182, 18, '#fff', 900)
+  text(ctx, `${copy.secureBall.replace(/ THE BALL$/i, '')}  →  ${copy.escortBall}  →  ${copy.yourHq}`, x + 164, y + 38, width - 182, 20, '#fff', 900)
 }
 
 function battleNote(ctx: CanvasRenderingContext2D, copy: BlackGoldBriefingCopy, x: number, y: number, width: number, height: number) {
   panel(ctx, x, y, width, height, GOLD, 18)
   goldBar(ctx, x + 24, y + 18, width - 48, 54)
   text(ctx, copy.groupNote, x + width / 2, y + 45, width - 80, 26, '#0b0905', 950, 'center')
-  wrappedText(ctx, copy.note, x + 34, y + 96, width - 68, 17, 23, 5, '#fff', 750)
+  wrappedText(ctx, copy.note, x + 34, y + 92, width - 68, 18, 22, 4, '#fff', 750)
 }
 
 function renderBattleOverview(ctx: CanvasRenderingContext2D, data: BlackGoldBriefingData, copy: BlackGoldBriefingCopy) {
@@ -714,8 +714,8 @@ function renderBattleOverview(ctx: CanvasRenderingContext2D, data: BlackGoldBrie
   battlefieldLegend(data, copy).forEach((row, index) => {
     const rowY = 232 + index * 25
     legendIcon(ctx, row.type, row.color, 822, rowY)
-    text(ctx, row.label, 844, rowY, 218, 14, '#fff', 850)
-    text(ctx, `(${row.location})`, 1153, rowY, 86, 12, MUTED, 700, 'right')
+    text(ctx, row.label, 844, rowY, 218, 17, '#fff', 850)
+    text(ctx, `(${row.location})`, 1153, rowY, 92, 14, MUTED, 700, 'right')
   })
   panel(ctx, 815, 584, 347, 45, GOLD, 10)
   text(ctx, copy.holdRefineries, 988, 607, 320, 16, GOLD, 900, 'center')
@@ -728,8 +728,8 @@ function renderBattleOverview(ctx: CanvasRenderingContext2D, data: BlackGoldBrie
   compactBattleTimeline(ctx, data, copy, 18, 1190, 680, 560)
   ballSequence(ctx, copy, copy.ballOne, 718, 1168, 464)
   ballSequence(ctx, copy, copy.ballTwo, 718, 1256, 464)
-  battleRulesPanel(ctx, copy, 718, 1344, 464, 238)
-  battleNote(ctx, copy, 718, 1598, 464, 152)
+  battleRulesPanel(ctx, copy, 718, 1344, 464, 215)
+  battleNote(ctx, copy, 718, 1574, 464, 176)
 }
 
 export const BLACK_GOLD_BRIEFING_SIZE: Record<BlackGoldBriefingStyle, { width: number; height: number }> = {
