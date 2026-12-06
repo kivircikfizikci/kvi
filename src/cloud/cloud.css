@@ -53,6 +53,12 @@
   background: #0d131c;
   cursor: pointer;
 }
+.access-card > label.access-language {
+  align-self: flex-end;
+  flex-direction: row;
+  align-items: center;
+  margin-bottom: -4px;
+}
 .access-remember input {
   width: 17px;
   height: 17px;

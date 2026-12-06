@@ -50,7 +50,8 @@ import { OfficerNotes } from "./features/officer-notes/OfficerNotes";
 import { officerNotesAccess } from "./features/officer-notes/permissions";
 import { StateHub } from "./features/state/StateHub";
 import { MemberProfile } from "./features/profile/MemberProfile";
-import { applySiteLocale, readSiteLocale, type SiteLocale } from "./i18n/siteLocale";
+import { applySiteLocale, readSiteLocale, SITE_LOCALES, type SiteLocale } from "./i18n/siteLocale";
+import { installSiteTranslations } from "./i18n/siteTranslations";
 import "./features/profile/profile-nav.css";
 import {
   applyCloudSnapshot,
@@ -155,6 +156,7 @@ export default function App() {
   }, []);
   useEffect(() => {
     applySiteLocale(siteLocale);
+    return installSiteTranslations(siteLocale);
   }, [siteLocale]);
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
@@ -490,6 +492,8 @@ export default function App() {
         hasData={cloud.hasData}
         submitting={cloud.submitting}
         error={cloud.error}
+        locale={siteLocale}
+        onLocaleChange={setSiteLocale}
         onLogin={login}
         onViewer={enterViewer}
       />
@@ -566,8 +570,7 @@ export default function App() {
             <label className="site-language" title="Site and export language">
               <Languages />
               <NativeSelect aria-label="Site language" value={siteLocale} onChange={(event) => setSiteLocale(event.target.value as SiteLocale)}>
-                <option value="en">EN</option>
-                <option value="tr">TR</option>
+                {SITE_LOCALES.map((locale) => <option key={locale.value} value={locale.value}>{locale.label}</option>)}
               </NativeSelect>
             </label>
             {signedIn ? (
@@ -858,12 +861,16 @@ function AccessScreen({
   hasData,
   submitting,
   error,
+  locale,
+  onLocaleChange,
   onLogin,
   onViewer,
 }: {
   hasData: boolean;
   submitting: boolean;
   error: string | null;
+  locale: SiteLocale;
+  onLocaleChange: (locale: SiteLocale) => void;
   onLogin: (uid: string, remember: boolean) => Promise<void>;
   onViewer: () => void;
 }) {
@@ -874,6 +881,12 @@ function AccessScreen({
   return (
     <main className="access-screen">
       <section className="access-card">
+        <label className="site-language access-language" title="Site and export language">
+          <Languages />
+          <NativeSelect aria-label="Site language" value={locale} onChange={(event) => onLocaleChange(event.target.value as SiteLocale)}>
+            {SITE_LOCALES.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+          </NativeSelect>
+        </label>
         <div className="brand-mark">
           <Shield />
         </div>
