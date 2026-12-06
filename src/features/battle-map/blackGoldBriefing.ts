@@ -377,7 +377,7 @@ function reservePanel(ctx: CanvasRenderingContext2D, data: BlackGoldBriefingData
   }
 }
 
-function wrappedText(ctx: CanvasRenderingContext2D, value: string, x: number, y: number, width: number, size: number, lineHeight: number, maxLines = 3, color = '#eee6d2', weight = 650) {
+function wrapTextLines(ctx: CanvasRenderingContext2D, value: string, width: number, size: number, maxLines: number, weight: number) {
   const words = value.split(' ')
   const lines: string[] = []
   let line = ''
@@ -390,7 +390,17 @@ function wrappedText(ctx: CanvasRenderingContext2D, value: string, x: number, y:
     } else line = candidate
   }
   if (line) lines.push(line)
-  lines.slice(0, maxLines).forEach((row, index) => text(ctx, row, x, y + index * lineHeight, width, size, color, weight))
+  return lines.slice(0, maxLines)
+}
+
+function wrappedText(ctx: CanvasRenderingContext2D, value: string, x: number, y: number, width: number, size: number, lineHeight: number, maxLines = 3, color = '#eee6d2', weight = 650) {
+  wrapTextLines(ctx, value, width, size, maxLines, weight).forEach((row, index) => text(ctx, row, x, y + index * lineHeight, width, size, color, weight))
+}
+
+function centeredWrappedText(ctx: CanvasRenderingContext2D, value: string, x: number, centerY: number, width: number, size: number, lineHeight: number, maxLines = 3, color = '#eee6d2', weight = 650) {
+  const lines = wrapTextLines(ctx, value, width, size, maxLines, weight)
+  const firstY = centerY - ((lines.length - 1) * lineHeight) / 2
+  lines.forEach((row, index) => text(ctx, row, x, firstY + index * lineHeight, width, size, color, weight))
 }
 
 function sectionTitle(ctx: CanvasRenderingContext2D, value: string, x: number, y: number, width: number) {
@@ -679,7 +689,7 @@ function compactBattleTimeline(ctx: CanvasRenderingContext2D, data: BlackGoldBri
     text(ctx, phase.name.toUpperCase(), x + 142, centerY, 213, 19, '#fff', 950)
     ctx.strokeStyle = GOLD; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(x + 130, centerY - 18); ctx.lineTo(x + 130, centerY + 18); ctx.stroke()
     ctx.strokeStyle = 'rgba(255,255,255,.42)'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(x + 365, centerY - 20); ctx.lineTo(x + 365, centerY + 20); ctx.stroke()
-    wrappedText(ctx, phase.instruction, x + 379, centerY - 9, width - 395, 16, 18, 3, '#fff', 650)
+    centeredWrappedText(ctx, phase.instruction, x + 379, centerY, width - 395, 16, 18, 3, '#fff', 650)
     if (index < phases.length - 1) {
       ctx.strokeStyle = 'rgba(255,197,47,.55)'; ctx.lineWidth = 1
       ctx.beginPath(); ctx.moveTo(x + 16, top + rowHeight); ctx.lineTo(x + width - 16, top + rowHeight); ctx.stroke()
