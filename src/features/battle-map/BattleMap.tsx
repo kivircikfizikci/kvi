@@ -372,8 +372,8 @@ function GameMap({ hiveMode, canEdit, currentMember }: {
   </main>
 }
 
-export function BattleMap({ canEdit = true, currentMember }: {
-  canEdit?: boolean; currentMember?: HiveMemberIdentity
+export function BattleMap({ canEdit = true, currentMember, locale }: {
+  canEdit?: boolean; currentMember?: HiveMemberIdentity; locale?: string
 }) {
   const [battlefield, setBattlefield] = useState<'game' | 'hive' | 'black-gold'>('game')
   return <div className="battle-map-page">
@@ -382,7 +382,7 @@ export function BattleMap({ canEdit = true, currentMember }: {
       <button className={battlefield === 'hive' ? 'active' : ''} onClick={() => setBattlefield('hive')}>Hive Planner</button>
       <button className={battlefield === 'black-gold' ? 'active' : ''} onClick={() => setBattlefield('black-gold')}>Black Gold Battlefield</button>
     </nav>
-    {battlefield === 'black-gold' ? <BlackGoldBattlefield canEdit={canEdit} /> :
+    {battlefield === 'black-gold' ? <BlackGoldBattlefield canEdit={canEdit} locale={locale} /> :
       <GameMap key={battlefield} hiveMode={battlefield === 'hive'} canEdit={canEdit} currentMember={currentMember} />}
   </div>
 }

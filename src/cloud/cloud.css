@@ -136,6 +136,26 @@
   min-height: 30px;
   font-size: 0.7rem;
 }
+.site-language {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: #8fa4be;
+}
+.site-language svg {
+  width: 14px;
+  height: 14px;
+}
+.site-language .select {
+  width: 58px;
+  height: 30px;
+  padding: 0 21px 0 8px;
+  border-color: #303b4d;
+  background-color: #121a25;
+  background-position: calc(100% - 11px) 12px, calc(100% - 7px) 12px;
+  font-size: .7rem;
+  font-weight: 800;
+}
 .app-read-only .data-tools label.btn {
   pointer-events: none;
   opacity: 0.38;

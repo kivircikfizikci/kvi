@@ -77,7 +77,7 @@ type Drag = {
   offset?: BlackGoldPoint
 }
 
-export function BlackGoldBattlefield({ canEdit = true }: { canEdit?: boolean }) {
+export function BlackGoldBattlefield({ canEdit = true, locale = currentSiteLocale() }: { canEdit?: boolean; locale?: string }) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const briefingCanvasRef = useRef<HTMLCanvasElement>(null)
   const wrapRef = useRef<HTMLDivElement>(null)
@@ -172,7 +172,7 @@ export function BlackGoldBattlefield({ canEdit = true }: { canEdit?: boolean }) 
     () => ({
       teamName: team.name,
       eventTime: team.eventTime,
-      locale: currentSiteLocale(),
+      locale,
       groups: tacticalGroups.map((group) => {
         const buildingId = group.assignments.find((assignment) => assignment.buildingId)?.buildingId
         return {
@@ -203,7 +203,7 @@ export function BlackGoldBattlefield({ canEdit = true }: { canEdit?: boolean }) 
         targetTime: index === 3 ? formatBgbMinute(timing.center - 2) : index === 6 ? formatBgbMinute(timing.finalPush - 2) : undefined,
       })),
     }),
-    [team.name, team.eventTime, tacticalGroups, teamColor, reserves, phases, roster],
+    [team.name, team.eventTime, tacticalGroups, teamColor, reserves, phases, roster, locale],
   )
 
   useEffect(() => {
@@ -559,10 +559,10 @@ export function BlackGoldBattlefield({ canEdit = true }: { canEdit?: boolean }) 
         objectiveGroups: Object.fromEntries(tacticalGroups.map((group) => [group.id, group.label])),
         objectiveTitles: copy.objectives,
         baseLabels: { own: copy.ourBase, enemy: copy.enemyBase },
-        objectiveScale: 4 / 0.88,
-        objectiveTitleScale: 2,
-        objectiveGroupScale: 2,
-        hideGrid: true,
+        objectiveScale: 1.8 / 0.88,
+        objectiveTitleScale: 1.25,
+        objectiveGroupScale: 1.2,
+        hideGrid: false,
         hideFieldTint: true,
         hideLandingZones: true,
         hideCoordinates: true,

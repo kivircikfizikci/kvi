@@ -28,6 +28,20 @@ export interface BlackGoldBriefingCopy {
   yourHq: string
   ourBase: string
   enemyBase: string
+  goldenBall: string
+  locations: {
+    west: string
+    northWest: string
+    northEast: string
+    east: string
+    southEast: string
+    southWest: string
+    center: string
+    northCenter: string
+    southCenter: string
+    upperLeft: string
+    lowerRight: string
+  }
   rules: string[]
   note: string
   roles: Record<BlackGoldRoleKey, string>
@@ -61,6 +75,20 @@ const en: BlackGoldBriefingCopy = {
   yourHq: 'YOUR HQ',
   ourBase: 'OUR HQ',
   enemyBase: 'ENEMY HQ',
+  goldenBall: 'GOLDEN BALL',
+  locations: {
+    west: 'West',
+    northWest: 'North-West',
+    northEast: 'North-East',
+    east: 'East',
+    southEast: 'South-East',
+    southWest: 'South-West',
+    center: 'Center',
+    northCenter: 'North-Center',
+    southCenter: 'South-Center',
+    upperLeft: 'Upper-Left Edge',
+    lowerRight: 'Lower-Right Edge',
+  },
   rules: ['Hold assigned objectives.', 'Call for help in alliance chat.', 'Escort the carrier to HQ.', 'Follow leadership calls.'],
   note: 'Groups A–F hold their refineries. Center crew rotates for both Golden Balls. Building crew captures on unlock. Reserves fill the replaced player’s slot.',
   roles: {
@@ -126,6 +154,20 @@ const tr: BlackGoldBriefingCopy = {
   yourHq: 'KENDİ HQ’N',
   ourBase: 'BİZİM HQ',
   enemyBase: 'RAKİP HQ',
+  goldenBall: 'GOLDEN BALL',
+  locations: {
+    west: 'Batı',
+    northWest: 'Kuzey-Batı',
+    northEast: 'Kuzey-Doğu',
+    east: 'Doğu',
+    southEast: 'Güney-Doğu',
+    southWest: 'Güney-Batı',
+    center: 'Merkez',
+    northCenter: 'Kuzey-Merkez',
+    southCenter: 'Güney-Merkez',
+    upperLeft: 'Sol Üst Kenar',
+    lowerRight: 'Sağ Alt Kenar',
+  },
   rules: ['Atanmış hedefini koru.', 'İttifak sohbetinden yardım iste.', 'Top taşıyıcısına HQ’ya kadar eşlik et.', 'Yönetimin çağrılarını takip et.'],
   note: 'A–F grupları rafinerilerini tutar. Merkez ekibi iki Golden Ball için döner. Bina ekibi kilit açılınca hedefini alır. Yedekler değiştirilen oyuncunun görevini devralır.',
   roles: {

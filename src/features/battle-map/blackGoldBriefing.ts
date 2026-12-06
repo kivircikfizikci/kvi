@@ -139,10 +139,11 @@ function groupPanel(ctx: CanvasRenderingContext2D, group: BlackGoldBriefingGroup
   ctx.fillRect(x + 2, y + 2, 10, height - 4)
   text(ctx, localizedGroupLabel(group, copy).toUpperCase(), x + 28, y + (compact ? 21 : 34), width - 62, compact ? 19 : 30, '#fff', 950)
   text(ctx, localizedObjective(group, copy).toUpperCase(), x + 28, y + (compact ? 46 : 68), width - 55, compact ? 11 : 16, group.color, 850)
-  const top = y + (compact ? 65 : 100)
-  const lineHeight = compact ? 18 : 48
+  const top = y + (compact ? 62 : 88)
+  const availableHeight = Math.max(48, height - (compact ? 70 : 98))
+  const lineHeight = Math.min(compact ? 18 : 44, availableHeight / Math.max(1, group.members.length))
   group.members.forEach((member, index) => {
-    const rowY = top + index * lineHeight
+    const rowY = top + (index + .5) * lineHeight
     ctx.strokeStyle = 'rgba(255,255,255,.18)'
     ctx.lineWidth = 1
     ctx.beginPath()
@@ -268,6 +269,23 @@ function reservePanel(ctx: CanvasRenderingContext2D, data: BlackGoldBriefingData
   panel(ctx, x, y, width, height)
   text(ctx, copy.reserves, x + width / 2, y + 42, width - 60, 38, '#fff4ca', 950, 'center')
   text(ctx, copy.leadershipNote, x + width / 2, y + 76, width - 80, 16, MUTED, 700, 'center')
+  if (height < 260) {
+    const columnWidth = (width - 40) / 5
+    for (let index = 0; index < 10; index += 1) {
+      const column = index % 5
+      const row = Math.floor(index / 5)
+      const rowX = x + 20 + column * columnWidth
+      const rowY = y + 112 + row * 38
+      text(ctx, `R${index + 1}`, rowX, rowY, 34, 15, GOLD, 900)
+      text(ctx, data.reserves[index] ?? '—', rowX + 38, rowY, columnWidth - 44, 15, '#fff', 800)
+      ctx.strokeStyle = 'rgba(255,197,47,.42)'
+      ctx.beginPath()
+      ctx.moveTo(rowX, rowY + 17)
+      ctx.lineTo(rowX + columnWidth - 10, rowY + 17)
+      ctx.stroke()
+    }
+    return
+  }
   const columnWidth = (width - 70) / 2
   for (let index = 0; index < 10; index += 1) {
     const column = index < 5 ? 0 : 1
@@ -422,6 +440,26 @@ function renderRosterBoard(ctx: CanvasRenderingContext2D, data: BlackGoldBriefin
   })
 }
 
+function battlefieldLegend(data: BlackGoldBriefingData, copy: BlackGoldBriefingCopy) {
+  const groupLocations = [copy.locations.west, copy.locations.northWest, copy.locations.northEast, copy.locations.east, copy.locations.southEast, copy.locations.southWest]
+  const groups = data.groups.slice(0, 6).map((group, index) => ({
+    color: group.color,
+    label: `${group.code ?? String.fromCharCode(65 + index)} · ${localizedObjective(group, copy)}`,
+    location: groupLocations[index],
+  }))
+  return [
+    ...groups,
+    { color: GOLD, label: copy.goldenBall, location: copy.locations.center },
+    { color: '#c7cfdd', label: copy.objectives['rare-earth-factory'], location: copy.locations.center },
+    { color: '#65db95', label: copy.objectives['field-hospital-north'], location: copy.locations.northCenter },
+    { color: '#65db95', label: copy.objectives['field-hospital-south'], location: copy.locations.southCenter },
+    { color: ORANGE, label: copy.objectives['military-base-north-west'], location: copy.locations.upperLeft },
+    { color: ORANGE, label: copy.objectives['military-base-south-east'], location: copy.locations.lowerRight },
+    { color: '#ef6666', label: copy.objectives['base-south-west'], location: copy.locations.southWest },
+    { color: '#55a8ff', label: copy.objectives['base-north-east'], location: copy.locations.northEast },
+  ]
+}
+
 function renderBattleOverview(ctx: CanvasRenderingContext2D, data: BlackGoldBriefingData, copy: BlackGoldBriefingCopy) {
   const { width } = ctx.canvas
   background(ctx, width, ctx.canvas.height)
@@ -429,11 +467,13 @@ function renderBattleOverview(ctx: CanvasRenderingContext2D, data: BlackGoldBrie
   mapPanel(ctx, data, copy, 24, 180, 746, 510)
   panel(ctx, 790, 180, 386, 510)
   text(ctx, copy.battlefieldOverview, 983, 215, 350, 23, GOLD, 950, 'center')
-  data.groups.slice(0, 6).forEach((group, index) => {
-    text(ctx, localizedGroupLabel(group, copy), 812, 260 + index * 48, 120, 17, group.color, 950)
-    text(ctx, localizedObjective(group, copy), 925, 260 + index * 48, 220, 15, '#fff', 750)
+  battlefieldLegend(data, copy).forEach((row, index) => {
+    const rowY = 252 + index * 27
+    text(ctx, '◆', 810, rowY, 18, 12, row.color, 950)
+    text(ctx, row.label, 832, rowY, 250, 13, '#fff', 800)
+    text(ctx, `(${row.location})`, 1150, rowY, 92, 12, MUTED, 700, 'right')
   })
-  text(ctx, copy.holdRefineries, 983, 592, 330, 20, GOLD, 850, 'center')
+  text(ctx, copy.holdRefineries, 983, 654, 330, 17, GOLD, 850, 'center')
   sectionTitle(ctx, copy.teamRoster, 260, 710, 680)
   const gap = 14
   const cardWidth = (width - 72 - gap * 2) / 3

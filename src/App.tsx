@@ -19,6 +19,7 @@ import {
   Database,
   LogIn,
   LogOut,
+  Languages,
   Plus,
   Shield,
   Trash2,
@@ -49,6 +50,7 @@ import { OfficerNotes } from "./features/officer-notes/OfficerNotes";
 import { officerNotesAccess } from "./features/officer-notes/permissions";
 import { StateHub } from "./features/state/StateHub";
 import { MemberProfile } from "./features/profile/MemberProfile";
+import { applySiteLocale, readSiteLocale, type SiteLocale } from "./i18n/siteLocale";
 import "./features/profile/profile-nav.css";
 import {
   applyCloudSnapshot,
@@ -97,6 +99,7 @@ const currentAuthStorage = (): Storage =>
     : sessionStorage;
 
 export default function App() {
+  const [siteLocale, setSiteLocale] = useState<SiteLocale>(readSiteLocale);
   const initialize = usePlannerStore((s) => s.initialize);
   const loaded = usePlannerStore((s) => s.loaded);
   const canEdit = usePlannerStore((s) => s.cloudCanEdit);
@@ -150,6 +153,9 @@ export default function App() {
   useEffect(() => {
     window.history.replaceState({}, "", moduleUrl());
   }, []);
+  useEffect(() => {
+    applySiteLocale(siteLocale);
+  }, [siteLocale]);
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
     useSensor(TouchSensor, {
@@ -557,6 +563,13 @@ export default function App() {
           </nav>
           <WorldClocks />
           <div className="navbar-session">
+            <label className="site-language" title="Site and export language">
+              <Languages />
+              <NativeSelect aria-label="Site language" value={siteLocale} onChange={(event) => setSiteLocale(event.target.value as SiteLocale)}>
+                <option value="en">EN</option>
+                <option value="tr">TR</option>
+              </NativeSelect>
+            </label>
             {signedIn ? (
               <button className={`session-profile-button ${activeModule === "member-profile" ? "active" : ""}`} type="button" onClick={() => setActiveModule("member-profile")} title="Open my profile">
                 <UserRound />
@@ -736,7 +749,7 @@ export default function App() {
             </DragOverlay>
           </>
         ) : activeModule === "battle-map" ? (
-          <BattleMap canEdit={canEdit} currentMember={currentMember} />
+          <BattleMap canEdit={canEdit} currentMember={currentMember} locale={siteLocale} />
         ) : activeModule === "state" ? (
           <StateHub signedIn={signedIn} />
         ) : activeModule === "officer-notes" ? (
