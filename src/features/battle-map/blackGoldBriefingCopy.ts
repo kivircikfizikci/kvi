@@ -6,6 +6,7 @@ export type BlackGoldPhaseKey = 'preStart' | 'start' | 'objectives' | 'centerPre
 export interface BlackGoldBriefingCopy {
   darkWar: string
   title: string
+  serverTime: string
   commandBoard: string
   tacticalPlan: string
   battlefieldOverview: string
@@ -53,6 +54,7 @@ export interface BlackGoldBriefingCopy {
 const en: BlackGoldBriefingCopy = {
   darkWar: 'DARK WAR: SURVIVAL',
   title: 'BLACK & GOLD BATTLEFIELD',
+  serverTime: 'SERVER TIME',
   commandBoard: 'COMMAND BRIEFING',
   tacticalPlan: 'TACTICAL PLAN',
   battlefieldOverview: 'BATTLEFIELD OVERVIEW',
@@ -133,6 +135,7 @@ const en: BlackGoldBriefingCopy = {
 const tr: BlackGoldBriefingCopy = {
   ...en,
   commandBoard: 'KOMUTA BRİFİNGİ',
+  serverTime: 'SUNUCU SAATİ',
   tacticalPlan: 'TAKTİK PLANI',
   battlefieldOverview: 'SAVAŞ ALANI ÖZETİ',
   rosterBoard: 'KİM NEREYE GİDİYOR?',

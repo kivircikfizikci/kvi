@@ -3,8 +3,8 @@ import { BLACK_GOLD_BRIEFING_SIZE } from './blackGoldBriefing'
 import { blackGoldBriefingCopy } from './blackGoldBriefingCopy'
 
 describe('Black Gold briefing exports', () => {
-  it('offers four downloadable layouts', () => {
-    expect(Object.keys(BLACK_GOLD_BRIEFING_SIZE)).toEqual(['command', 'tactical', 'battle', 'roster'])
+  it('offers two focused downloadable layouts', () => {
+    expect(Object.keys(BLACK_GOLD_BRIEFING_SIZE)).toEqual(['battle', 'roster'])
   })
 
   it('uses the site locale for briefing copy', () => {
