@@ -589,7 +589,7 @@ export function BlackGoldBattlefield({ canEdit = true, locale = currentSiteLocal
         },
         baseLabels: { own: copy.ourBase, enemy: copy.enemyBase },
         objectiveScale: 1.8 / 1.18,
-        objectiveTitleScale: 2,
+        objectiveTitleScale: 2.5,
         objectiveGroupScale: 1.65,
         hideGrid: false,
         hideFieldTint: true,
