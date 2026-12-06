@@ -35,6 +35,10 @@ export interface BlackGoldBriefingData {
   reserves: string[]
   phases: BlackGoldBriefingPhase[]
   map?: HTMLCanvasElement
+  assets?: {
+    skyline?: HTMLImageElement
+    oilRefinery?: HTMLImageElement
+  }
   locale?: string
 }
 
@@ -100,6 +104,17 @@ function text(ctx: CanvasRenderingContext2D, value: string, x: number, y: number
   ctx.fillStyle = color
   ctx.fillText(value, x, y, maxWidth)
   ctx.restore()
+}
+
+function drawImageCover(ctx: CanvasRenderingContext2D, image: HTMLImageElement, x: number, y: number, width: number, height: number) {
+  const sourceWidth = image.naturalWidth
+  const sourceHeight = image.naturalHeight
+  const sourceRatio = sourceWidth / sourceHeight
+  const targetRatio = width / height
+  let sx = 0, sy = 0, sw = sourceWidth, sh = sourceHeight
+  if (sourceRatio > targetRatio) { sw = sourceHeight * targetRatio; sx = (sourceWidth - sw) / 2 }
+  else { sh = sourceWidth / targetRatio; sy = (sourceHeight - sh) / 2 }
+  ctx.drawImage(image, sx, sy, sw, sh, x, y, width, height)
 }
 
 function background(ctx: CanvasRenderingContext2D, width: number, height: number) {
@@ -190,15 +205,18 @@ function header(ctx: CanvasRenderingContext2D, width: number, data: BlackGoldBri
   text(ctx, `${data.teamName.toUpperCase()}${data.eventTime ? `  |  ${data.eventTime}` : ''}  |  ${subtitle}`, width / 2, 148, width - 100, 20, MUTED, 750, 'center')
 }
 
-function groupPanel(ctx: CanvasRenderingContext2D, group: BlackGoldBriefingGroup, x: number, y: number, width: number, height: number, copy: BlackGoldBriefingCopy, compact = false) {
+function groupPanel(ctx: CanvasRenderingContext2D, group: BlackGoldBriefingGroup, x: number, y: number, width: number, height: number, copy: BlackGoldBriefingCopy, compact = false, oilRefinery?: HTMLImageElement) {
   panel(ctx, x, y, width, height, group.color)
-  if (!compact) refineryGlyph(ctx, x + 28, y + 20, .82)
+  if (!compact) {
+    if (oilRefinery) ctx.drawImage(oilRefinery, x + 24, y + 12, 96, 68)
+    else refineryGlyph(ctx, x + 28, y + 20, .82)
+  }
   const titleX = x + (compact ? 28 : 132)
-  text(ctx, localizedGroupLabel(group, copy).toUpperCase(), titleX, y + (compact ? 21 : 36), width - (compact ? 62 : 155), compact ? 19 : 31, '#fff', 950)
-  text(ctx, localizedObjective(group, copy).toUpperCase(), titleX, y + (compact ? 46 : 72), width - (compact ? 55 : 155), compact ? 11 : 18, group.color, 850)
-  const top = y + (compact ? 62 : 104)
-  const availableHeight = Math.max(48, height - (compact ? 70 : 116))
-  const lineHeight = Math.min(compact ? 18 : 44, availableHeight / Math.max(1, group.members.length))
+  text(ctx, localizedGroupLabel(group, copy).toUpperCase(), titleX, y + (compact ? 24 : 36), width - (compact ? 62 : 155), compact ? 23 : 31, '#fff', 950)
+  text(ctx, localizedObjective(group, copy).toUpperCase(), titleX, y + (compact ? 52 : 72), width - (compact ? 55 : 155), compact ? 13 : 18, group.color, 850)
+  const top = y + (compact ? 68 : 104)
+  const availableHeight = Math.max(48, height - (compact ? 78 : 116))
+  const lineHeight = Math.min(compact ? 27 : 44, availableHeight / Math.max(1, group.members.length))
   group.members.forEach((member, index) => {
     const rowY = top + (index + .5) * lineHeight
     ctx.strokeStyle = 'rgba(255,255,255,.18)'
@@ -207,8 +225,8 @@ function groupPanel(ctx: CanvasRenderingContext2D, group: BlackGoldBriefingGroup
     ctx.moveTo(x + 27, rowY + lineHeight / 2)
     ctx.lineTo(x + width - 20, rowY + lineHeight / 2)
     ctx.stroke()
-    text(ctx, member.name, x + 30, rowY, width * 0.58, compact ? 13 : 23, '#fff', 850)
-    text(ctx, localizedRole(member, copy), x + width - 22, rowY, width * 0.36, compact ? 9 : 16, '#ffe489', 800, 'right')
+    text(ctx, member.name, x + 20, rowY, width * 0.6, compact ? 16 : 23, '#fff', 850)
+    text(ctx, localizedRole(member, copy), x + width - 16, rowY, width * 0.37, compact ? 11 : 16, '#ffe489', 800, 'right')
   })
 }
 
@@ -519,13 +537,19 @@ function rosterRoleKey(ctx: CanvasRenderingContext2D, copy: BlackGoldBriefingCop
 function renderRosterBoard(ctx: CanvasRenderingContext2D, data: BlackGoldBriefingData, copy: BlackGoldBriefingCopy) {
   const { width, height } = ctx.canvas
   background(ctx, width, height)
-  industrialSkyline(ctx, width)
+  if (data.assets?.skyline) drawImageCover(ctx, data.assets.skyline, 0, 0, width, 122)
+  else industrialSkyline(ctx, width)
+  const skylineFade = ctx.createLinearGradient(0, 50, 0, 145)
+  skylineFade.addColorStop(0, 'rgba(0,0,0,0)')
+  skylineFade.addColorStop(1, 'rgba(3,4,4,.96)')
+  ctx.fillStyle = skylineFade
+  ctx.fillRect(0, 48, width, 105)
   text(ctx, `${copy.title} — ${data.teamName.toUpperCase()}`, width / 2, 126, width - 100, 47, '#fff0bc', 950, 'center')
   goldBar(ctx, 240, 166, width - 480, 58)
   text(ctx, `${data.eventTime || '--:--'}  |  ${copy.starters}  |  10 ${copy.reserves}`, width / 2, 195, width - 520, 25, '#130d05', 950, 'center')
   const gap = 22
   const cardWidth = (width - 74 - gap) / 2
-  data.groups.slice(0, 6).forEach((group, index) => groupPanel(ctx, group, 26 + (index % 2) * (cardWidth + gap), 248 + Math.floor(index / 2) * 274, cardWidth, 250, copy))
+  data.groups.slice(0, 6).forEach((group, index) => groupPanel(ctx, group, 26 + (index % 2) * (cardWidth + gap), 248 + Math.floor(index / 2) * 274, cardWidth, 250, copy, false, data.assets?.oilRefinery))
   rosterReservePanel(ctx, data, copy, 26, 1086, width - 52, 390)
   rosterRoleKey(ctx, copy, 20, 1510, width - 40, 128)
 }
@@ -613,28 +637,99 @@ function battleRulesPanel(ctx: CanvasRenderingContext2D, copy: BlackGoldBriefing
   })
 }
 
+function battleRoster(ctx: CanvasRenderingContext2D, data: BlackGoldBriefingData, copy: BlackGoldBriefingCopy, x: number, y: number, width: number, height: number) {
+  const gap = 14
+  const cardWidth = (width - gap * 2) / 3
+  const cardHeight = (height - gap) / 2
+  data.groups.slice(0, 6).forEach((group, index) => {
+    groupPanel(ctx, group, x + (index % 3) * (cardWidth + gap), y + Math.floor(index / 3) * (cardHeight + gap), cardWidth, cardHeight, copy, true)
+  })
+}
+
+function battleReserves(ctx: CanvasRenderingContext2D, data: BlackGoldBriefingData, copy: BlackGoldBriefingCopy, x: number, y: number, width: number, height: number) {
+  panel(ctx, x, y, width, height, GOLD, 18)
+  goldBar(ctx, x + 15, y + 14, width - 30, 52)
+  text(ctx, copy.reserves, x + width / 2, y + 40, width - 48, 25, '#0b0905', 950, 'center')
+  const rowHeight = (height - 84) / 10
+  for (let index = 0; index < 10; index += 1) {
+    const rowY = y + 78 + index * rowHeight + rowHeight / 2
+    text(ctx, `R${index + 1}`, x + 22, rowY, 43, 17, GOLD, 950)
+    text(ctx, data.reserves[index] ?? '—', x + 68, rowY, width - 88, 16, '#fff', 800)
+    if (index < 9) {
+      ctx.strokeStyle = 'rgba(255,255,255,.24)'
+      ctx.lineWidth = 1
+      ctx.beginPath(); ctx.moveTo(x + 20, rowY + rowHeight / 2); ctx.lineTo(x + width - 18, rowY + rowHeight / 2); ctx.stroke()
+    }
+  }
+}
+
+function compactBattleTimeline(ctx: CanvasRenderingContext2D, data: BlackGoldBriefingData, copy: BlackGoldBriefingCopy, x: number, y: number, width: number, height: number) {
+  panel(ctx, x, y, width, height, GOLD, 20)
+  goldBar(ctx, x + 80, y - 30, width - 160, 64)
+  text(ctx, copy.timeline, x + width / 2, y + 2, width - 210, 31, '#0b0905', 950, 'center')
+  const phases = data.phases.slice(0, 8).map((phase) => localizedPhase(phase, copy))
+  const rowHeight = (height - 50) / phases.length
+  phases.forEach((phase, index) => {
+    const top = y + 40 + index * rowHeight
+    const centerY = top + rowHeight / 2
+    const pill = ctx.createLinearGradient(x + 18, top, x + 118, top)
+    pill.addColorStop(0, '#f2a80f'); pill.addColorStop(.55, '#ffe26a'); pill.addColorStop(1, '#c07708')
+    ctx.fillStyle = pill; roundedRect(ctx, x + 18, centerY - 20, 102, 40, 9); ctx.fill()
+    text(ctx, phase.time, x + 69, centerY, 88, 18, '#0d0a06', 950, 'center')
+    text(ctx, phase.name.toUpperCase(), x + 142, centerY, 198, 16, '#fff', 950)
+    ctx.strokeStyle = GOLD; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(x + 130, centerY - 18); ctx.lineTo(x + 130, centerY + 18); ctx.stroke()
+    ctx.strokeStyle = 'rgba(255,255,255,.42)'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(x + 350, centerY - 20); ctx.lineTo(x + 350, centerY + 20); ctx.stroke()
+    wrappedText(ctx, phase.instruction, x + 366, centerY - 10, width - 384, 13, 16, 3, '#fff', 650)
+    if (index < phases.length - 1) {
+      ctx.strokeStyle = 'rgba(255,197,47,.55)'; ctx.lineWidth = 1
+      ctx.beginPath(); ctx.moveTo(x + 16, top + rowHeight); ctx.lineTo(x + width - 16, top + rowHeight); ctx.stroke()
+    }
+  })
+}
+
+function ballSequence(ctx: CanvasRenderingContext2D, copy: BlackGoldBriefingCopy, label: string, x: number, y: number, width: number) {
+  panel(ctx, x, y, width, 76, GOLD, 15)
+  const labelWidth = 132
+  goldBar(ctx, x + 14, y + 12, labelWidth, 52)
+  text(ctx, `${label}:`, x + 14 + labelWidth / 2, y + 38, labelWidth - 20, 19, '#0b0905', 950, 'center')
+  text(ctx, `${copy.secureBall.replace(/ THE BALL$/i, '')}  →  ${copy.escortBall}  →  ${copy.yourHq}`, x + 164, y + 38, width - 182, 18, '#fff', 900)
+}
+
+function battleNote(ctx: CanvasRenderingContext2D, copy: BlackGoldBriefingCopy, x: number, y: number, width: number, height: number) {
+  panel(ctx, x, y, width, height, GOLD, 18)
+  goldBar(ctx, x + 24, y + 18, width - 48, 54)
+  text(ctx, copy.groupNote, x + width / 2, y + 45, width - 80, 26, '#0b0905', 950, 'center')
+  wrappedText(ctx, copy.note, x + 34, y + 96, width - 68, 17, 23, 5, '#fff', 750)
+}
+
 function renderBattleOverview(ctx: CanvasRenderingContext2D, data: BlackGoldBriefingData, copy: BlackGoldBriefingCopy) {
   const { width, height } = ctx.canvas
   background(ctx, width, height)
   text(ctx, `${copy.title} — ${data.teamName.toUpperCase()}`, width / 2, 48, width - 100, 43, '#fff3d0', 950, 'center')
   text(ctx, `${copy.serverTime} ${data.eventTime || '--:--'}`, width / 2, 104, width - 380, 42, GOLD, 950, 'center')
-  battleMapPanel(ctx, data, 18, 150, 760, 560)
-  panel(ctx, 795, 150, 387, 560, GOLD, 20)
-  goldBar(ctx, 815, 168, 347, 52)
-  text(ctx, copy.battlefieldOverview, 988, 194, 315, 22, '#0b0905', 950, 'center')
+  battleMapPanel(ctx, data, 18, 145, 760, 500)
+  panel(ctx, 795, 145, 387, 500, GOLD, 20)
+  goldBar(ctx, 815, 162, 347, 50)
+  text(ctx, copy.battlefieldOverview, 988, 187, 315, 22, '#0b0905', 950, 'center')
   battlefieldLegend(data, copy).forEach((row, index) => {
-    const rowY = 246 + index * 28
+    const rowY = 232 + index * 25
     legendIcon(ctx, row.type, row.color, 822, rowY)
     text(ctx, row.label, 844, rowY, 218, 14, '#fff', 850)
     text(ctx, `(${row.location})`, 1153, rowY, 86, 12, MUTED, 700, 'right')
   })
-  panel(ctx, 815, 646, 347, 48, GOLD, 10)
-  text(ctx, copy.holdRefineries, 988, 670, 320, 17, GOLD, 900, 'center')
-  goldBar(ctx, 250, 742, 700, 66)
-  text(ctx, copy.timeline, width / 2, 775, 650, 34, '#0b0905', 950, 'center')
-  battleTimeline(ctx, data, copy, 20, 830, width - 40, 620)
-  ballFlowPanel(ctx, copy, 20, 1480, 560, 260)
-  battleRulesPanel(ctx, copy, 600, 1480, 580, 260)
+  panel(ctx, 815, 584, 347, 45, GOLD, 10)
+  text(ctx, copy.holdRefineries, 988, 607, 320, 16, GOLD, 900, 'center')
+
+  goldBar(ctx, 280, 665, 640, 62)
+  text(ctx, `${copy.teamRoster} — ${data.teamName.toUpperCase()}`, width / 2, 696, 590, 32, '#0b0905', 950, 'center')
+  battleRoster(ctx, data, copy, 18, 742, 875, 398)
+  battleReserves(ctx, data, copy, 910, 742, 272, 398)
+
+  compactBattleTimeline(ctx, data, copy, 18, 1190, 680, 560)
+  ballSequence(ctx, copy, copy.ballOne, 718, 1168, 464)
+  ballSequence(ctx, copy, copy.ballTwo, 718, 1256, 464)
+  battleRulesPanel(ctx, copy, 718, 1344, 464, 238)
+  battleNote(ctx, copy, 718, 1598, 464, 152)
 }
 
 export const BLACK_GOLD_BRIEFING_SIZE: Record<BlackGoldBriefingStyle, { width: number; height: number }> = {

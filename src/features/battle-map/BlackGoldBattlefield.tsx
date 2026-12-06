@@ -107,6 +107,7 @@ export function BlackGoldBattlefield({ canEdit = true, locale = currentSiteLocal
   }>()
   const [briefingOpen, setBriefingOpen] = useState(false)
   const [briefingStyle, setBriefingStyle] = useState<BlackGoldBriefingStyle>('roster')
+  const [briefingAssets, setBriefingAssets] = useState<NonNullable<BlackGoldBriefingData['assets']>>({})
   const players = usePlannerStore((state) => state.players)
   const roster = useMemo(() => blackGoldRosterIndex(players), [players])
   const team = teams.find((item) => item.id === activeTeamId)!
@@ -173,6 +174,7 @@ export function BlackGoldBattlefield({ canEdit = true, locale = currentSiteLocal
       teamName: team.name,
       eventTime: team.eventTime,
       locale,
+      assets: briefingAssets,
       groups: tacticalGroups.map((group) => {
         const buildingId = group.assignments.find((assignment) => assignment.buildingId)?.buildingId
         return {
@@ -203,8 +205,27 @@ export function BlackGoldBattlefield({ canEdit = true, locale = currentSiteLocal
         targetTime: index === 3 ? formatBgbMinute(timing.center - 2) : index === 6 ? formatBgbMinute(timing.finalPush - 2) : undefined,
       })),
     }),
-    [team.name, team.eventTime, tacticalGroups, teamColor, reserves, phases, roster, locale],
+    [team.name, team.eventTime, tacticalGroups, teamColor, reserves, phases, roster, locale, briefingAssets],
   )
+
+  useEffect(() => {
+    let active = true
+    const loadImage = (path: string) => new Promise<HTMLImageElement>((resolve, reject) => {
+      const image = new Image()
+      image.onload = () => resolve(image)
+      image.onerror = reject
+      image.src = new URL(path, document.baseURI).href
+    })
+    void Promise.all([
+      loadImage('assets/bgb/refinery-skyline.png'),
+      loadImage('assets/bgb/oil-refinery.png'),
+    ]).then(([skyline, oilRefinery]) => {
+      if (active) setBriefingAssets({ skyline, oilRefinery })
+    }).catch(() => {
+      // Canvas exports keep their built-in vector fallbacks if an asset is unavailable.
+    })
+    return () => { active = false }
+  }, [])
 
   useEffect(() => {
     const subscription = liveQuery(() => db.blackGoldTeams.toArray()).subscribe({
