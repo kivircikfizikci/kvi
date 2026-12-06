@@ -9,6 +9,7 @@ import { formatPower, now, uid } from '../../utils/format'
 import { BGB_ACTIVE_LIMIT, BGB_GRID_SIZE, BGB_MAP_VERSION, BGB_RESERVE_LIMIT, BGB_TILE_SIZE, blackGoldExportCamera, blackGoldRosterLimitError, clampBlackGoldCoordinate, formatBlackGoldGamePoint, participantAtScreenPoint, type BlackGoldCamera, type BlackGoldPoint, unprojectBlackGold, validateBlackGoldPosition } from './blackGoldGeometry'
 import { renderBlackGoldMap } from './blackGoldRenderer'
 import { renderBlackGoldBriefing, type BlackGoldBriefingData, type BlackGoldBriefingStyle } from './blackGoldBriefing'
+import { blackGoldBriefingCopy, type BlackGoldPhaseKey, type BlackGoldRoleKey } from './blackGoldBriefingCopy'
 import { blackGoldRosterIndex } from './blackGoldRoster'
 import { useMapPinch, zoomMapBetween } from './useMapPinch'
 import { BGB_PRE_START, bgbClock, bgbPhases, blackGoldPlanAt, formatBgbMinute, normalizeBgbTiming, blackGoldObjectiveName, blackGoldTacticalGroups, generateBlackGoldOpening, replaceBlackGoldPlayer, reserveOptions, validateBgbTiming } from './blackGoldStrategy'
@@ -16,6 +17,8 @@ import './black-gold.css'
 import './black-gold-timeline.css'
 
 const SIDE_COLORS = { red: '#f07370', blue: '#38bdf8' }
+const briefingPhaseKeys: BlackGoldPhaseKey[] = ['preStart', 'start', 'objectives', 'centerPrep', 'rareEarth', 'control', 'finalPrep', 'finalPush']
+const currentSiteLocale = () => typeof document === 'undefined' ? 'en' : document.documentElement.lang || navigator.language || 'en'
 const initialCamera: BlackGoldCamera = { x: 49.5, y: 49.5, zoom: 0.32 }
 const clampCenter = (value: number) => Math.max(0, Math.min(BGB_GRID_SIZE - 1, value))
 const clampZoom = (value: number) => Math.max(0.025, Math.min(1.2, value))
@@ -103,7 +106,7 @@ export function BlackGoldBattlefield({ canEdit = true }: { canEdit?: boolean }) 
     reserveId: string
   }>()
   const [briefingOpen, setBriefingOpen] = useState(false)
-  const [briefingStyle, setBriefingStyle] = useState<BlackGoldBriefingStyle>('battle')
+  const [briefingStyle, setBriefingStyle] = useState<BlackGoldBriefingStyle>('command')
   const players = usePlannerStore((state) => state.players)
   const roster = useMemo(() => blackGoldRosterIndex(players), [players])
   const team = teams.find((item) => item.id === activeTeamId)!
@@ -169,25 +172,35 @@ export function BlackGoldBattlefield({ canEdit = true }: { canEdit?: boolean }) 
     () => ({
       teamName: team.name,
       eventTime: team.eventTime,
+      locale: currentSiteLocale(),
       groups: tacticalGroups.map((group) => {
         const buildingId = group.assignments.find((assignment) => assignment.buildingId)?.buildingId
         return {
           label: group.label,
+          code: group.label.replace(/^Group\s+/i, ''),
           objective: group.objective,
+          objectiveId: group.id,
           secondaryObjective: buildingId ? blackGoldObjectiveName(buildingId) : undefined,
+          secondaryObjectiveId: buildingId,
           color: group.members[0]?.row.slot.color || teamColor,
-          members: group.members.map(({ assignment, row }) => ({
-            name: nameOf(row.occupant),
-            color: row.slot.color || teamColor,
-            role: assignment.centerCrew ? 'Center crew' : assignment.buildingAction ? `${assignment.buildingAction} building` : 'Hold refinery',
-          })),
+          members: group.members.map(({ assignment, row }) => {
+            const roleKey: BlackGoldRoleKey = assignment.centerCrew ? 'centerCrew' : assignment.buildingAction === 'Capture' ? 'captureBuilding' : assignment.buildingAction === 'Support' ? 'supportBuilding' : 'holdRefinery'
+            return {
+              name: nameOf(row.occupant),
+              color: row.slot.color || teamColor,
+              roleKey,
+              role: assignment.centerCrew ? 'Center crew' : assignment.buildingAction ? `${assignment.buildingAction} building` : 'Hold refinery',
+            }
+          }),
         }
       }),
       reserves: reserves.map(nameOf),
-      phases: phases.map((item) => ({
+      phases: phases.map((item, index) => ({
         time: item.minute === BGB_PRE_START ? 'PRE-START' : item.minute === 0 ? 'START' : `${remainingAt(item.minute)} LEFT`,
         name: item.name,
         instruction: item.instruction,
+        key: briefingPhaseKeys[index],
+        targetTime: index === 3 ? formatBgbMinute(timing.center - 2) : index === 6 ? formatBgbMinute(timing.finalPush - 2) : undefined,
       })),
     }),
     [team.name, team.eventTime, tacticalGroups, teamColor, reserves, phases, roster],
@@ -530,6 +543,7 @@ export function BlackGoldBattlefield({ canEdit = true }: { canEdit?: boolean }) 
   }
 
   function drawBriefing(canvas: HTMLCanvasElement, style: BlackGoldBriefingStyle) {
+    const { copy } = blackGoldBriefingCopy(briefingData.locale)
     const map = document.createElement('canvas')
     map.width = 900
     map.height = 1200
@@ -543,6 +557,8 @@ export function BlackGoldBattlefield({ canEdit = true }: { canEdit?: boolean }) 
         teamName: team.name,
         ownBase,
         objectiveGroups: Object.fromEntries(tacticalGroups.map((group) => [group.id, group.label])),
+        objectiveTitles: copy.objectives,
+        baseLabels: { own: copy.ourBase, enemy: copy.enemyBase },
         objectiveScale: 4 / 0.88,
         objectiveTitleScale: 2,
         objectiveGroupScale: 2,
@@ -975,15 +991,24 @@ export function BlackGoldBattlefield({ canEdit = true }: { canEdit?: boolean }) 
       <Modal open={briefingOpen} onOpenChange={setBriefingOpen} title="Export BGB Briefing" wide>
         <div className="bgb-briefing-export">
           <div className="bgb-briefing-style" role="group" aria-label="Briefing image layout">
+            <button type="button" className={briefingStyle === 'command' ? 'active' : ''} aria-pressed={briefingStyle === 'command'} onClick={() => setBriefingStyle('command')}>
+              <strong>Command briefing</strong>
+              <small>Complete one-page plan with schematic</small>
+            </button>
+            <button type="button" className={briefingStyle === 'tactical' ? 'active' : ''} aria-pressed={briefingStyle === 'tactical'} onClick={() => setBriefingStyle('tactical')}>
+              <strong>Tactical plan</strong>
+              <small>Group cards, tactical map and timeline</small>
+            </button>
             <button type="button" className={briefingStyle === 'battle' ? 'active' : ''} aria-pressed={briefingStyle === 'battle'} onClick={() => setBriefingStyle('battle')}>
-              <strong>Battle plan</strong>
-              <small>Groups, tactical map, timeline and reserves</small>
+              <strong>Battlefield overview</strong>
+              <small>Map-first plan with roster and actions</small>
             </button>
             <button type="button" className={briefingStyle === 'roster' ? 'active' : ''} aria-pressed={briefingStyle === 'roster'} onClick={() => setBriefingStyle('roster')}>
               <strong>Roster board</strong>
               <small>Six tactical groups and reserve list</small>
             </button>
           </div>
+          <p className="bgb-briefing-language">Output language follows the selected site language.</p>
           <div className="bgb-briefing-preview">
             <canvas ref={briefingCanvasRef} aria-label={`${team.name} ${briefingStyle} briefing preview`} />
           </div>

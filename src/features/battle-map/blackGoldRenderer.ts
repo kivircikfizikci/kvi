@@ -12,6 +12,8 @@ interface BlackGoldRenderOptions {
   ownBase?: BlackGoldBaseSide;
   routes?: { from: {x:number;y:number}; to: {x:number;y:number}; color: string; highlighted: boolean }[];
   objectiveGroups?: Record<string, string>;
+  objectiveTitles?: Record<string, string>;
+  baseLabels?: { own: string; enemy: string };
   objectiveScale?: number;
   objectiveTitleScale?: number;
   objectiveGroupScale?: number;
@@ -192,7 +194,7 @@ export function renderBlackGoldMap(ctx:CanvasRenderingContext2D,w:number,h:numbe
     blocked.push(footprint(p.x,p.y,36*objectiveScale))
     if(showLabels)objectiveLabels.push({
       anchor:p,
-      title:baseSide?(own?'Our Base':'Enemy Base'):objective.name,
+      title:baseSide?(own?(options.baseLabels?.own??'Our Base'):(options.baseLabels?.enemy??'Enemy Base')):(options.objectiveTitles?.[objective.id]??objective.name),
       color,
       subtitle:options.objectiveGroups?.[objective.id] ?? (showCoordinates?`X:${toGamePoint(objective).x}  Y:${toGamePoint(objective).y}`:undefined),
       titleScale:options.objectiveTitleScale,
