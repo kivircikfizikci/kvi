@@ -353,7 +353,7 @@ function GameMap({ hiveMode, canEdit, currentMember }: {
           {hiveMode && <Button variant="secondary" aria-label="Show power on map" aria-pressed={showPower}
             className="hive-power-toggle" onClick={() => setShowPower(value => !value)}><Zap />Power</Button>}
         </div>
-        <span>{Math.round(camera.zoom * 100)}% · Middle-drag to pan · Pinch or scroll to zoom</span>
+        <span>{Math.round(camera.zoom * 100)}% · <span>Middle-drag to pan · Pinch or scroll to zoom</span></span>
         <Button onClick={exportPng}><Download />Export PNG</Button>
       </div>
       <div ref={wrapRef} className="map-canvas-wrap">

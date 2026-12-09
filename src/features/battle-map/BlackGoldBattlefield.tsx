@@ -1017,7 +1017,7 @@ export function BlackGoldBattlefield({ canEdit = true, locale = currentSiteLocal
           <canvas ref={canvasRef} aria-label="Black Gold Battlefield plan map" onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={cancelPointer} onLostPointerCapture={cancelPointer} onContextMenu={(event) => event.preventDefault()} />
         </div>
       </section>
-      <Modal open={briefingOpen} onOpenChange={setBriefingOpen} title="Export BGB Briefing" wide>
+      <Modal open={briefingOpen} onOpenChange={setBriefingOpen} title="Export BGB Briefing" wide className="bgb-briefing-modal">
         <div className="bgb-briefing-export">
           <div className="bgb-briefing-style" role="group" aria-label="Briefing image layout">
             <button type="button" className={briefingStyle === 'battle' ? 'active' : ''} aria-pressed={briefingStyle === 'battle'} onClick={() => setBriefingStyle('battle')}>

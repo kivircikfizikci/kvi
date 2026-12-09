@@ -125,6 +125,7 @@ export default function App() {
   const [activeModule, setActiveModule] = useState<PlannerModuleId | "member-profile">(() =>
     initialModule(window.location.search),
   );
+  const [profileUid, setProfileUid] = useState("");
   const [round, setRound] = useState<RoundId>(1);
   const [editor, setEditor] = useState<Player | null | undefined>(undefined);
   const [gameDataOpen, setGameDataOpen] = useState(false);
@@ -574,7 +575,7 @@ export default function App() {
               </NativeSelect>
             </label>
             {signedIn ? (
-              <button className={`session-profile-button ${activeModule === "member-profile" ? "active" : ""}`} type="button" onClick={() => setActiveModule("member-profile")} title="Open my profile">
+              <button className={`session-profile-button ${activeModule === "member-profile" ? "active" : ""}`} type="button" onClick={() => { setProfileUid(loginUid); setActiveModule("member-profile") }} title="Open my profile">
                 <UserRound />
                 {sessionLabel}
               </button>
@@ -619,7 +620,7 @@ export default function App() {
           </div>
         )}
         {activeModule === "member-profile" && signedIn ? (
-          <MemberProfile token={cloud.token} currentUid={loginUid} players={players} onBack={() => openModule("alliance")} />
+          <MemberProfile token={cloud.token} currentUid={loginUid} initialUid={profileUid || loginUid} players={players} onBack={() => openModule("alliance")} />
         ) : activeModule === "rally-planner" ? (
           <>
             <div className="mobile-tabs">
@@ -765,6 +766,8 @@ export default function App() {
         ) : (
           <AllianceHub
             canEdit={canEdit}
+            signedIn={signedIn}
+            onOpenMemberProfile={(uid) => { setProfileUid(uid); setActiveModule("member-profile") }}
             onEdit={(player) => canEdit && setEditor(player)}
             gameDataOpen={gameDataOpen}
             onGameDataOpenChange={setGameDataOpen}

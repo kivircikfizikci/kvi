@@ -159,8 +159,8 @@ const tr: BlackGoldBriefingCopy = {
   yourHq: 'KENDİ HQ’N',
   ourBase: 'BİZİM HQ',
   enemyBase: 'RAKİP HQ',
-  goldenBall: 'GOLDEN BALL',
-  refinery: 'RAFİNERİ',
+  goldenBall: 'ALTIN TOP',
+  refinery: 'REFINERY',
   locations: {
     west: 'Batı',
     northWest: 'Kuzey-Batı',
@@ -175,7 +175,7 @@ const tr: BlackGoldBriefingCopy = {
     lowerRight: 'Sağ Alt Kenar',
   },
   rules: ['Atanmış hedefini koru.', 'İttifak sohbetinden yardım iste.', 'Top taşıyıcısına HQ’ya kadar eşlik et.', 'Yönetimin çağrılarını takip et.'],
-  note: 'A–F grupları rafinerilerini tutar. Merkez ekibi iki Golden Ball için döner. Bina ekibi kilit açılınca hedefini alır. Yedekler değiştirilen oyuncunun görevini devralır.',
+  note: 'A–F grupları rafinerilerini tutar. Merkez ekibi iki Altın Top için döner. Bina ekibi kilit açılınca hedefini alır. Yedekler değiştirilen oyuncunun görevini devralır.',
   roles: {
     centerCrew: 'Merkez ekibi',
     captureBuilding: 'Binayı ele geçir',
@@ -183,7 +183,7 @@ const tr: BlackGoldBriefingCopy = {
     holdRefinery: 'Rafineriyi tut',
   },
   roleDefinitions: {
-    centerCrew: 'Golden Ball görevleri',
+    centerCrew: 'Altın Top görevleri',
     captureBuilding: 'Kilit açılınca atanmış binayı al',
     supportBuilding: 'Atanmış binaya destek ver',
     holdRefinery: 'Rafineriyi koru',
@@ -193,26 +193,12 @@ const tr: BlackGoldBriefingCopy = {
     start: { name: 'BAŞLANGIÇ', instruction: 'Grubunla birlikte atanmış Oil Refinery noktasına ilerle.' },
     objectives: { name: 'ÖNEMLİ BİNALAR', instruction: 'Kilit açılınca atanmış binayı ele geçir veya destekle.' },
     centerPrep: { name: 'İLK TOP HAZIRLIĞI', instruction: 'Merkez ekibi {time} saatine kadar Rare Earth Factory yakınında toplanır. Diğerleri hedeflerini tutar.' },
-    rareEarth: { name: 'İLK GOLDEN BALL', instruction: 'Golden Ball’u ele geçir ve kendi HQ’na taşı.' },
+    rareEarth: { name: 'İLK ALTIN TOP', instruction: 'Altın Top’u ele geçir ve kendi HQ’na taşı.' },
     control: { name: 'KONTROL VE BASKI', instruction: 'Hedeflerine dön ve çekişmeli binaları güçlendir.' },
     finalPrep: { name: 'İKİNCİ TOP HAZIRLIĞI', instruction: 'Merkez ekibi {time} saatine kadar Rare Earth Factory yakınında toplanır. Diğerleri hedeflerini tutar.' },
-    finalPush: { name: 'İKİNCİ GOLDEN BALL', instruction: 'Golden Ball’u HQ’ya taşı ve bitişe kadar hedefleri koru.' },
+    finalPush: { name: 'İKİNCİ ALTIN TOP', instruction: 'Altın Top’u HQ’ya taşı ve bitişe kadar hedefleri koru.' },
   },
-  objectives: {
-    'oil-refinery-west': 'BATI OIL REFINERY',
-    'oil-refinery-north-west': 'KUZEY-BATI OIL REFINERY',
-    'oil-refinery-north-east': 'KUZEY-DOĞU OIL REFINERY',
-    'oil-refinery-east': 'DOĞU OIL REFINERY',
-    'oil-refinery-south-east': 'GÜNEY-DOĞU OIL REFINERY',
-    'oil-refinery-south-west': 'GÜNEY-BATI OIL REFINERY',
-    'military-base-north-west': 'ASKERÎ MERKEZ',
-    'military-base-south-east': 'ASKERÎ MERKEZ',
-    'field-hospital-north': 'SAHRA HASTANESİ',
-    'field-hospital-south': 'SAHRA HASTANESİ',
-    'rare-earth-factory': 'RARE EARTH FACTORY',
-    'base-south-west': 'KIRMIZI HQ',
-    'base-north-east': 'MAVİ HQ',
-  },
+  objectives: en.objectives,
 }
 
 export const blackGoldBriefingLocale = (value?: string): BlackGoldBriefingLocale => value?.toLowerCase().startsWith('tr') ? 'tr' : 'en'

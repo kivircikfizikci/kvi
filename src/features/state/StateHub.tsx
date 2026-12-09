@@ -19,6 +19,7 @@ import type {
   StateSnapshot,
 } from "../../types";
 import { formatPower } from "../../utils/format";
+import { historyFromLastDays } from "../../utils/historyRange";
 import { PlayerSexIcon } from "../players/PlayerSexIcon";
 import "./state.css";
 
@@ -200,7 +201,7 @@ export function StateHub({ signedIn = false }: { signedIn?: boolean }) {
     });
   };
   const selectedHistory = useMemo(
-    () =>
+    () => historyFromLastDays(
       playerSnapshots
         .map((snapshot) => {
           const row = snapshot.playerRanking.find(
@@ -221,6 +222,8 @@ export function StateHub({ signedIn = false }: { signedIn?: boolean }) {
             point != null,
         )
         .reverse(),
+      14,
+    ),
     [playerSnapshots, selectedUid],
   );
   const onSort = (key: SortKey) => {
@@ -495,6 +498,7 @@ function PowerHistory({
           <span>
             {points.length} saved ranking snapshots · select {allianceComparison ? "an alliance" : "a player"} below
           </span>
+          {!allianceComparison && <span>Last 14 days</span>}
         </div>
         <div className="state-history-metrics">
           <span>

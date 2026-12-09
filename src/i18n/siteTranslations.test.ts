@@ -14,4 +14,11 @@ describe('site translations', () => {
     expect(translateSiteText('Alliance', 'en')).toBe('Alliance')
     expect(translateSiteText('Future untranslated copy', 'tr')).toBe('Future untranslated copy')
   })
+
+  it('translates map controls and BGB assignments while preserving building names', () => {
+    expect(translateSiteText('Middle-drag to pan · Pinch or scroll to zoom', 'tr')).toContain('orta tuşla sürükle')
+    expect(translateSiteText('Hold West Oil Refinery', 'tr')).toBe('West Oil Refinery konumunu tut')
+    expect(translateSiteText('25:00 remaining', 'tr')).toBe('25:00 kaldı')
+    expect(translateSiteText('Group C', 'tr')).toBe('Grup C')
+  })
 })

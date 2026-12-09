@@ -32,6 +32,7 @@ import type {
   StateSnapshot,
 } from "../../types";
 import { downloadFile, formatPower } from "../../utils/format";
+import { historyFromLastDays } from "../../utils/historyRange";
 import {
   AllianceRankBadge,
   playerAllianceRank,
@@ -107,7 +108,7 @@ const distinctPlayerStateSnapshots = (snapshots: StateSnapshot[]) => {
 };
 
 function AllianceGrowthPanel({
-  snapshots, allianceSnapshotCount, latest, baseline, rangeDays, setRangeDays, selectedUid, setSelectedUid, selectedPlayer,
+  snapshots, allianceSnapshotCount, latest, baseline, rangeDays, setRangeDays, selectedUid, setSelectedUid, selectedPlayer, signedIn, onOpenMemberProfile,
 }: {
   snapshots: StateSnapshot[];
   allianceSnapshotCount: number;
@@ -118,6 +119,8 @@ function AllianceGrowthPanel({
   selectedUid: string;
   setSelectedUid: (uid: string) => void;
   selectedPlayer?: Player;
+  signedIn: boolean;
+  onOpenMemberProfile: (uid: string) => void;
 }) {
   if (!latest?.allianceMembers?.length) return null;
   const latestAt = new Date(latest.capturedAt).getTime();
@@ -196,7 +199,7 @@ function AllianceGrowthPanel({
   const selectedGrowth = memberGrowth.find(
     (item) => item.member.uid === selectedUid,
   );
-  const selectedHistory = memberPowerHistory(snapshots, selectedMember?.uid);
+  const selectedHistory = historyFromLastDays(memberPowerHistory(snapshots, selectedMember?.uid), 14);
   const GrowthList = ({
     title,
     rows,
@@ -313,6 +316,7 @@ function AllianceGrowthPanel({
           periodLabel={periodLabel}
           periodChange={selectedGrowth?.change ?? null}
           periodGained={selectedGrowth?.gained ?? null}
+          onOpenProfile={signedIn && selectedMember.uid ? () => onOpenMemberProfile(selectedMember.uid) : undefined}
         />
       )}
     </section>
@@ -342,12 +346,14 @@ function AllianceMemberHistory({
   periodLabel,
   periodChange,
   periodGained,
+  onOpenProfile,
 }: {
-  member: { name: string; power: number };
+  member: { uid?: string; name: string; power: number };
   points: { capturedAt: string; power: number; rank: number | null }[];
   periodLabel: string;
   periodChange: number | null;
   periodGained: number | null;
+  onOpenProfile?: () => void;
 }) {
   const last = points[points.length - 1];
   const maximum = points.length ? Math.max(...points.map((point) => point.power)) : member.power;
@@ -356,7 +362,8 @@ function AllianceMemberHistory({
       <header>
         <div>
           <p className="eyebrow"><History /> Member power history</p>
-          <h3>{member.name}</h3>
+          <h3>{onOpenProfile ? <button type="button" className="alliance-history-profile-link" onClick={onOpenProfile}>{member.name}</button> : member.name}</h3>
+          <span>Last 14 days</span>
           <span>{points.length} saved updates · {periodLabel}</span>
         </div>
         <div className="alliance-history-metrics">
@@ -379,11 +386,15 @@ export function AllianceHub({
   gameDataOpen,
   onGameDataOpenChange,
   canEdit = true,
+  signedIn = false,
+  onOpenMemberProfile,
 }: {
   onEdit: (player: Player | null) => void;
   gameDataOpen: boolean;
   onGameDataOpenChange: (open: boolean) => void;
   canEdit?: boolean;
+  signedIn?: boolean;
+  onOpenMemberProfile?: (uid: string) => void;
 }) {
   const players = usePlannerStore((state) => state.players);
   const deletePlayer = usePlannerStore((state) => state.deletePlayer);
@@ -911,12 +922,15 @@ export function AllianceHub({
           selectedUid={selectedUid}
           setSelectedUid={setSelectedUid}
           selectedPlayer={selectedPlayer}
+          signedIn={signedIn}
+          onOpenMemberProfile={onOpenMemberProfile ?? (() => undefined)}
         /> : selectedPlayer && <AllianceMemberHistory
-          member={{ name: selectedPlayer.name, power: selectedPlayer.totalPower }}
-          points={memberPowerHistory(snapshots, selectedPlayer.uid)}
+          member={{ uid: selectedPlayer.uid, name: selectedPlayer.name, power: selectedPlayer.totalPower }}
+          points={historyFromLastDays(memberPowerHistory(snapshots, selectedPlayer.uid), 14)}
           periodLabel="Waiting for an Alliance update"
           periodChange={powerChangeOf(selectedPlayer)}
           periodGained={null}
+          onOpenProfile={signedIn && selectedPlayer.uid && onOpenMemberProfile ? () => onOpenMemberProfile(selectedPlayer.uid!) : undefined}
         />}
         <section className="alliance-card alliance-ranking">
           <header>

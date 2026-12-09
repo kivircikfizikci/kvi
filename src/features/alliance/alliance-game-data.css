@@ -232,6 +232,9 @@
 .alliance-member-history .eyebrow { display: flex; align-items: center; gap: 6px; }
 .alliance-member-history .eyebrow svg { width: 15px; height: 15px; }
 .alliance-member-history h3 { margin: 5px 0 3px; }
+.alliance-history-profile-link { border: 0; padding: 0; background: transparent; color: inherit; cursor: pointer; font: inherit; font-weight: inherit; text-align: left; text-decoration: underline; text-decoration-color: color-mix(in srgb,var(--orange2) 55%,transparent); text-underline-offset: 3px; }
+.alliance-history-profile-link:hover { color: var(--orange2); }
+.alliance-history-profile-link:focus-visible { border-radius: 3px; outline: 2px solid var(--orange2); outline-offset: 3px; }
 .alliance-member-history header > div > span { color: var(--muted); font-size: .72rem; }
 .alliance-history-metrics { display: grid; grid-template-columns: repeat(4,minmax(95px,1fr)); gap: 7px; }
 .alliance-history-metrics > span { min-width: 100px; padding: 8px 10px; border: 1px solid #283344; border-radius: 7px; color: var(--muted); font-size: .65rem; }

@@ -11,9 +11,9 @@ import './member-profile.css'
 const exact=new Intl.NumberFormat('en-GB')
 const signed=(value:number)=>`${value>0?'+':''}${exact.format(value)}`
 
-export function MemberProfile({token,currentUid,players,onBack}:{token:string;currentUid:string;players:Player[];onBack:()=>void}){
+export function MemberProfile({token,currentUid,initialUid,players,onBack}:{token:string;currentUid:string;initialUid?:string;players:Player[];onBack:()=>void}){
   const members=useMemo(()=>players.filter(player=>/^\d{8,24}$/.test(player.uid??'')).sort((a,b)=>a.name.localeCompare(b.name)),[players])
-  const [selectedUid,setSelectedUid]=useState(currentUid),[snapshots,setSnapshots]=useState<StateSnapshot[]>([])
+  const [selectedUid,setSelectedUid]=useState(initialUid||currentUid),[snapshots,setSnapshots]=useState<StateSnapshot[]>([])
   const [community,setCommunity]=useState<MemberProfileCommunity|null>(null),[notes,setNotes]=useState(''),[message,setMessage]=useState('')
   const [busy,setBusy]=useState(false),[error,setError]=useState<string|null>(null),[saved,setSaved]=useState(false)
   const player=members.find(member=>member.uid===selectedUid)??players.find(member=>member.uid===selectedUid)
