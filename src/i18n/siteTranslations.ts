@@ -162,6 +162,7 @@ const tr: Messages = {
   'Save ownership': 'Sahipliği kaydet',
   'Paint freely with 1×1 coordinate cells. Hold Shift and drag from one corner to the other to fill or erase a rectangle. Middle-drag pans the map.': '1×1 koordinat hücreleriyle serbestçe boya. Dikdörtgen bir alanı doldurmak veya silmek için Shift tuşuna basılı tutup bir köşeden diğerine sürükle. Orta tuşla sürüklemek haritayı hareket ettirir.',
   'selected 1×1 coordinate cells': 'seçili 1×1 koordinat hücresi',
+  'Left-click or drag to add cells. Right-click or drag to erase. Hold Shift with either mouse button to fill or erase a rectangle. Middle-drag pans the map.': 'Hücre eklemek için sol tıkla veya sürükle. Silmek için sağ tıkla veya sürükle. Dikdörtgen alan doldurmak ya da silmek için iki fare tuşundan biriyle birlikte Shift tuşunu basılı tut. Orta tuşla sürüklemek haritayı hareket ettirir.',
   'Game positions could not be loaded.': 'Oyun konumları yüklenemedi.',
   'Import an Alliance capture with map coordinates to place members.': 'Üyeleri yerleştirmek için koordinat içeren bir İttifak kaydı yükle.',
   'Zoom in': 'Yakınlaştır',

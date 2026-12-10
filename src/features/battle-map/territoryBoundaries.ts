@@ -42,9 +42,14 @@ export function validateTerritoryBoundary(territory: TerritoryPoint, points: Map
 
 export function boundaryCellForPoint(point: MapPoint, cellSize: number) {
   return {
-    x: Math.max(0, Math.min(1000 - cellSize, Math.floor(point.x / cellSize) * cellSize)),
-    y: Math.max(0, Math.min(1000 - cellSize, Math.floor(point.y / cellSize) * cellSize)),
+    x: Math.max(0, Math.min(999, Math.round(point.x / cellSize) * cellSize)),
+    y: Math.max(0, Math.min(999, Math.round(point.y / cellSize) * cellSize)),
   }
+}
+
+export function centeredCellBounds(cell: MapPoint, cellSize: number) {
+  const half = cellSize / 2
+  return { minX: cell.x - half, maxX: cell.x + half, minY: cell.y - half, maxY: cell.y + half }
 }
 
 export function paintBoundaryCell(cells: MapPoint[], cell: MapPoint, action: 'add' | 'remove') {
@@ -126,7 +131,8 @@ export function cellsAreConnected(cells: MapPoint[], cellSize: number) {
 
 export function validateTerritoryCells(territory: TerritoryPoint, cells: MapPoint[], cellSize: number) {
   if (!cells.length) return 'Select at least one map cell.'
-  if (!cells.some(cell => territory.x >= cell.x && territory.x < cell.x + cellSize && territory.y >= cell.y && territory.y < cell.y + cellSize))
+  const half = cellSize / 2
+  if (!cells.some(cell => territory.x >= cell.x - half && territory.x < cell.x + half && territory.y >= cell.y - half && territory.y < cell.y + half))
     return 'The selected cells must include the territory building.'
   if (!cellsAreConnected(cells, cellSize)) return 'Selected cells must form one connected region.'
   return null
@@ -134,13 +140,13 @@ export function validateTerritoryCells(territory: TerritoryPoint, cells: MapPoin
 
 export function polygonToBoundaryCells(points: MapPoint[], cellSize: number) {
   if (points.length < 3) return []
-  const minX = Math.max(0, Math.floor(Math.min(...points.map(point => point.x)) / cellSize) * cellSize)
-  const maxX = Math.min(1000 - cellSize, Math.ceil(Math.max(...points.map(point => point.x)) / cellSize) * cellSize)
-  const minY = Math.max(0, Math.floor(Math.min(...points.map(point => point.y)) / cellSize) * cellSize)
-  const maxY = Math.min(1000 - cellSize, Math.ceil(Math.max(...points.map(point => point.y)) / cellSize) * cellSize)
+  const minX = Math.max(0, Math.ceil(Math.min(...points.map(point => point.x)) / cellSize) * cellSize)
+  const maxX = Math.min(999, Math.floor(Math.max(...points.map(point => point.x)) / cellSize) * cellSize)
+  const minY = Math.max(0, Math.ceil(Math.min(...points.map(point => point.y)) / cellSize) * cellSize)
+  const maxY = Math.min(999, Math.floor(Math.max(...points.map(point => point.y)) / cellSize) * cellSize)
   const cells: MapPoint[] = []
   for (let x = minX; x <= maxX; x += cellSize) for (let y = minY; y <= maxY; y += cellSize)
-    if (pointInPolygon({ x: x + cellSize / 2, y: y + cellSize / 2 }, points)) cells.push({ x, y })
+    if (pointInPolygon({ x, y }, points)) cells.push({ x, y })
   return cells
 }
 

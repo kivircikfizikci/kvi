@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { boundaryCellForPoint, cellsAreConnected, cellsToRuns, paintBoundaryCell, paintBoundaryCells, paintBoundaryPath, pointInPolygon, polygonSelfIntersects, polygonToBoundaryCells, rectangleBoundaryCells, runsToCells, upsertTerritoryBoundary, validateTerritoryBoundary, validateTerritoryCells } from './territoryBoundaries'
+import { boundaryCellForPoint, cellsAreConnected, cellsToRuns, centeredCellBounds, paintBoundaryCell, paintBoundaryCells, paintBoundaryPath, pointInPolygon, polygonSelfIntersects, polygonToBoundaryCells, rectangleBoundaryCells, runsToCells, upsertTerritoryBoundary, validateTerritoryBoundary, validateTerritoryCells } from './territoryBoundaries'
 
 const territory = { id: 'territory-1-10-10', name: 'Village', level: 1 as const, x: 10, y: 10 }
 const square = [{ x: 5, y: 5 }, { x: 15, y: 5 }, { x: 15, y: 15 }, { x: 5, y: 15 }]
@@ -21,7 +21,8 @@ describe('territory boundaries', () => {
     ])
   })
   it('snaps, paints and validates coordinate cells', () => {
-    expect(boundaryCellForPoint({ x: 19, y: 21 }, 10)).toEqual({ x: 10, y: 20 })
+    expect(boundaryCellForPoint({ x: 19, y: 21 }, 10)).toEqual({ x: 20, y: 20 })
+    expect(centeredCellBounds({ x: 551, y: 544 }, 1)).toEqual({ minX: 550.5, maxX: 551.5, minY: 543.5, maxY: 544.5 })
     const cells = paintBoundaryCell([], { x: 10, y: 10 }, 'add')
     expect(paintBoundaryCell(cells, { x: 10, y: 10 }, 'add')).toEqual(cells)
     expect(paintBoundaryCell(cells, { x: 10, y: 10 }, 'remove')).toEqual([])

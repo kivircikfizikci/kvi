@@ -3,6 +3,7 @@ import { formatPower } from '../../utils/format'
 import { ARMORIES, CAPITAL, CAPITAL_BLOCKED, TERRITORIES, type Camera, type MapPoint, type Rect, type TerritoryPoint, clampCoordinate, fixedBuildingFootprint, gridStepForZoom, MAP_MAX, project, TILE_HEIGHT, TILE_WIDTH, TURRETS, unproject } from './mapGeometry'
 import { chamberBounds, type HiveAreaChange } from './hiveLayout'
 import { SHIELD_ZONE_OUTLINE } from './shieldZone'
+import { centeredCellBounds } from './territoryBoundaries'
 
 type RenderTower = MapTower & { totalPower?: number }
 
@@ -32,11 +33,11 @@ function drawTerritoryBoundary(ctx:CanvasRenderingContext2D,camera:Camera,w:numb
   if(!territory)return
   const color=boundary.owner?.color??'#9aa3ad'
   if(boundary.runs?.length&&boundary.cellSize){
-    drawTerritoryRuns(ctx,camera,w,h,boundary.runs,boundary.cellSize,color,selected)
+    drawTerritoryRuns(ctx,camera,w,h,boundary.runs,boundary.cellSize,color,selected,boundary.cellAnchor==='center')
     return
   }
   if(boundary.cells?.length&&boundary.cellSize){
-    drawTerritoryCells(ctx,camera,w,h,boundary.cells,boundary.cellSize,color,selected)
+    drawTerritoryCells(ctx,camera,w,h,boundary.cells,boundary.cellSize,color,selected,boundary.cellAnchor==='center')
     return
   }
   if(!boundary.points||boundary.points.length<3)return
@@ -59,33 +60,36 @@ function uncoveredRunSegments(x1:number,x2:number,covers:{x1:number;x2:number}[]
   return segments
 }
 
-function drawTerritoryRuns(ctx:CanvasRenderingContext2D,camera:Camera,w:number,h:number,runs:{y:number;x1:number;x2:number}[],cellSize:number,color:string,selected:boolean){
+function drawTerritoryRuns(ctx:CanvasRenderingContext2D,camera:Camera,w:number,h:number,runs:{y:number;x1:number;x2:number}[],cellSize:number,color:string,selected:boolean,centered=false){
   const byY=new Map<number,{x1:number;x2:number}[]>()
   for(const run of runs)byY.set(run.y,[...(byY.get(run.y)??[]),run])
   ctx.save();ctx.fillStyle=`${color}${selected?'40':'28'}`;ctx.strokeStyle=selected?'#ffd195':`${color}d0`;ctx.lineWidth=selected?2.2:1.35
   const line=(a:MapPoint,b:MapPoint)=>{const pa=project(a,camera,w,h),pb=project(b,camera,w,h);ctx.beginPath();ctx.moveTo(pa.x,pa.y);ctx.lineTo(pb.x,pb.y);ctx.stroke()}
+  const offset=centered?cellSize/2:0
   for(const run of runs){
-    const right=run.x2+cellSize
-    polygon(ctx,[{x:run.x1,y:run.y},{x:right,y:run.y},{x:right,y:run.y+cellSize},{x:run.x1,y:run.y+cellSize}].map(point=>project(point,camera,w,h)));ctx.fill()
-    line({x:run.x1,y:run.y},{x:run.x1,y:run.y+cellSize});line({x:right,y:run.y},{x:right,y:run.y+cellSize})
-    for(const segment of uncoveredRunSegments(run.x1,run.x2,byY.get(run.y-cellSize)??[],cellSize))line({x:segment.x1,y:run.y},{x:segment.x2+cellSize,y:run.y})
-    for(const segment of uncoveredRunSegments(run.x1,run.x2,byY.get(run.y+cellSize)??[],cellSize))line({x:segment.x1,y:run.y+cellSize},{x:segment.x2+cellSize,y:run.y+cellSize})
+    const left=run.x1-offset,right=run.x2+cellSize-offset,top=run.y-offset,bottom=run.y+cellSize-offset
+    polygon(ctx,[{x:left,y:top},{x:right,y:top},{x:right,y:bottom},{x:left,y:bottom}].map(point=>project(point,camera,w,h)));ctx.fill()
+    line({x:left,y:top},{x:left,y:bottom});line({x:right,y:top},{x:right,y:bottom})
+    for(const segment of uncoveredRunSegments(run.x1,run.x2,byY.get(run.y-cellSize)??[],cellSize))line({x:segment.x1-offset,y:top},{x:segment.x2+cellSize-offset,y:top})
+    for(const segment of uncoveredRunSegments(run.x1,run.x2,byY.get(run.y+cellSize)??[],cellSize))line({x:segment.x1-offset,y:bottom},{x:segment.x2+cellSize-offset,y:bottom})
   }
   ctx.restore()
 }
 
-function drawTerritoryCells(ctx:CanvasRenderingContext2D,camera:Camera,w:number,h:number,cells:MapPoint[],cellSize:number,color:string,selected:boolean){
+function drawTerritoryCells(ctx:CanvasRenderingContext2D,camera:Camera,w:number,h:number,cells:MapPoint[],cellSize:number,color:string,selected:boolean,centered=false){
   if(!cells.length)return
   const keys=new Set(cells.map(cell=>`${cell.x},${cell.y}`))
+  const offset=centered?cellSize/2:0
   ctx.save();ctx.fillStyle=`${color}${selected?'40':'28'}`;ctx.strokeStyle=selected?'#ffd195':`${color}d0`;ctx.lineWidth=selected?2.2:1.35
   for(const cell of cells){
-    const corners=[{x:cell.x,y:cell.y},{x:cell.x+cellSize,y:cell.y},{x:cell.x+cellSize,y:cell.y+cellSize},{x:cell.x,y:cell.y+cellSize}].map(point=>project(point,camera,w,h))
+    const box=centered?centeredCellBounds(cell,cellSize):{minX:cell.x,maxX:cell.x+cellSize,minY:cell.y,maxY:cell.y+cellSize}
+    const corners=[{x:box.minX,y:box.minY},{x:box.maxX,y:box.minY},{x:box.maxX,y:box.maxY},{x:box.minX,y:box.maxY}].map(point=>project(point,camera,w,h))
     polygon(ctx,corners);ctx.fill()
     const sides:[[MapPoint,MapPoint,string], [MapPoint,MapPoint,string], [MapPoint,MapPoint,string], [MapPoint,MapPoint,string]]=[
-      [{x:cell.x,y:cell.y},{x:cell.x,y:cell.y+cellSize},`${cell.x-cellSize},${cell.y}`],
-      [{x:cell.x+cellSize,y:cell.y},{x:cell.x+cellSize,y:cell.y+cellSize},`${cell.x+cellSize},${cell.y}`],
-      [{x:cell.x,y:cell.y},{x:cell.x+cellSize,y:cell.y},`${cell.x},${cell.y-cellSize}`],
-      [{x:cell.x,y:cell.y+cellSize},{x:cell.x+cellSize,y:cell.y+cellSize},`${cell.x},${cell.y+cellSize}`],
+      [{x:cell.x-offset,y:cell.y-offset},{x:cell.x-offset,y:cell.y+cellSize-offset},`${cell.x-cellSize},${cell.y}`],
+      [{x:cell.x+cellSize-offset,y:cell.y-offset},{x:cell.x+cellSize-offset,y:cell.y+cellSize-offset},`${cell.x+cellSize},${cell.y}`],
+      [{x:cell.x-offset,y:cell.y-offset},{x:cell.x+cellSize-offset,y:cell.y-offset},`${cell.x},${cell.y-cellSize}`],
+      [{x:cell.x-offset,y:cell.y+cellSize-offset},{x:cell.x+cellSize-offset,y:cell.y+cellSize-offset},`${cell.x},${cell.y+cellSize}`],
     ]
     for(const [a,b,neighbor] of sides)if(!keys.has(neighbor)){const pa=project(a,camera,w,h),pb=project(b,camera,w,h);ctx.beginPath();ctx.moveTo(pa.x,pa.y);ctx.lineTo(pb.x,pb.y);ctx.stroke()}
   }
@@ -118,7 +122,7 @@ export function renderBattleMap(ctx:CanvasRenderingContext2D,w:number,h:number,c
   for(const b of ARMORIES){const footprint=fixedBuildingFootprint(b);area(ctx,camera,w,h,footprint.minX,footprint.maxX,footprint.minY,footprint.maxY,'rgba(74,112,146,.14)','rgba(103,167,221,.34)')}
   for(const b of TURRETS){const footprint=fixedBuildingFootprint(b);area(ctx,camera,w,h,footprint.minX,footprint.maxX,footprint.minY,footprint.maxY,'rgba(182,118,54,.18)','rgba(246,171,88,.5)')}
   for(const boundary of options.territoryBoundaries??[])drawTerritoryBoundary(ctx,camera,w,h,boundary,boundary.territoryId===options.territoryEditor?.territoryId)
-  if(options.territoryEditor?.active)drawTerritoryCells(ctx,camera,w,h,options.territoryEditor.cells,options.territoryEditor.cellSize,'#f1b968',true)
+  if(options.territoryEditor?.active)drawTerritoryCells(ctx,camera,w,h,options.territoryEditor.cells,options.territoryEditor.cellSize,'#f1b968',true,true)
   const visibleTerritories=options.hive?[]:TERRITORIES.filter(t=>t.x>=minX-5&&t.x<=maxX+5&&t.y>=minY-5&&t.y<=maxY+5)
   for(const territory of visibleTerritories){const p=project(territory,camera,w,h),boundary=options.territoryBoundaries?.find(item=>item.territoryId===territory.id);territoryMarker(ctx,p,territory,camera.zoom,boundary?.owner?.color)}
   if (options.hive && chamber) {

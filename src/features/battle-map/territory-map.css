@@ -58,7 +58,7 @@
 .territory-boundary-editor>label { display: flex; flex-direction: column; gap: 5px; color: #8f9bad; font-size: .67rem; }
 .territory-boundary-editor select { min-width: 0; width: 100%; height: 34px; color: #e3e9f1; background: #0c121b; border: 1px solid #303a49; border-radius: 5px; padding: 0 8px; }
 .territory-owner-fields { display: grid; grid-template-columns: minmax(0,1fr) 72px; gap: 7px; margin-top: 8px; }
-.territory-owner-fields label,.territory-cell-settings label { display: flex; flex-direction: column; gap: 4px; color: #8f9bad; font-size: .64rem; }
+.territory-owner-fields label { display: flex; flex-direction: column; gap: 4px; color: #8f9bad; font-size: .64rem; }
 .territory-color-field input { width: 100%; height: 34px; padding: 3px; border: 1px solid #303a49; border-radius: 5px; background: #0c121b; }
 .territory-color-field input:disabled { opacity: .35; }
 .territory-boundary-status { display: flex; flex-direction: column; gap: 3px; padding: 9px 0; }
@@ -69,11 +69,6 @@
 .territory-boundary-actions .btn { min-height: 32px; height: 32px; padding: 0 8px; font-size: .67rem; }
 .territory-boundary-actions .btn svg { width: 13px; height: 13px; }
 .territory-boundary-help { margin: 0 0 9px; color: #9ca9b9; font-size: .65rem; line-height: 1.45; }
-.territory-cell-settings { margin-bottom: 9px; }
-.territory-brush-switch { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; align-self: end; }
-.territory-brush-switch button { height: 34px; border: 1px solid #303a49; border-radius: 5px; color: #929fb0; background: #0c121b; font-size: .62rem; font-weight: 700; display: flex; align-items: center; justify-content: center; gap: 4px; }
-.territory-brush-switch button.active { color: #ffd0a8; border-color: #b76f3d; background: #2b1c14; }
-.territory-brush-switch svg { width: 12px; height: 12px; }
 .territory-cell-summary { margin-top: 9px; border: 1px solid #303a49; border-radius: 5px; padding: 8px; display: flex; align-items: center; gap: 8px; background: #0c121b; }
 .territory-cell-summary strong { color: #f2bd88; font-size: .88rem; }
 .territory-cell-summary span { color: #8290a2; font-size: .62rem; }

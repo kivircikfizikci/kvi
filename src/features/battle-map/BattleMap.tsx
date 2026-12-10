@@ -1,4 +1,4 @@
-import { Crosshair, Download, Eraser, LocateFixed, Paintbrush, Pencil, Save, Trash2, Undo2, Zap, ZoomIn, ZoomOut } from 'lucide-react'
+import { Crosshair, Download, LocateFixed, Pencil, Save, Trash2, Undo2, Zap, ZoomIn, ZoomOut } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
 import { Button } from '../../components/ui'
 import { db } from '../../db'
@@ -76,7 +76,6 @@ function GameMap({ hiveMode, canEdit, currentMember }: {
   const [boundaryError, setBoundaryError] = useState<string>()
   const [pointer, setPointer] = useState<MapPoint>()
   const [boundaryCellSize, setBoundaryCellSize] = useState(1)
-  const [boundaryBrush, setBoundaryBrush] = useState<'add' | 'remove'>('add')
   const [boundaryOwnerId, setBoundaryOwnerId] = useState('neutral')
   const [boundaryColor, setBoundaryColor] = useState('#38bdf8')
   const [allianceOptions, setAllianceOptions] = useState<StateAllianceRanking[]>([])
@@ -251,7 +250,8 @@ function GameMap({ hiveMode, canEdit, currentMember }: {
 
   function startGesture(event: PointerEvent<HTMLCanvasElement>) {
     const middle = event.pointerType === 'mouse' && event.button === 1
-    if (!middle && event.button !== 0) return
+    const right = event.pointerType === 'mouse' && event.button === 2
+    if (!middle && event.button !== 0 && !(right && !hiveMode && isKviBoundaryAdmin && boundaryMode !== 'idle')) return
     if (middle) event.preventDefault()
     event.currentTarget.setPointerCapture(event.pointerId)
     if (pinch.start(event)) {
@@ -260,16 +260,25 @@ function GameMap({ hiveMode, canEdit, currentMember }: {
       setChamberPreview(undefined)
       return
     }
+    if (!hiveMode && isKviBoundaryAdmin && !middle && event.button === 0 && !event.shiftKey) {
+      const territory = territoryAtPointer(event)
+      if (territory && (boundaryMode === 'idle' || territory.id !== boundaryTerritoryId)) {
+        activateBoundaryTerritory(territory)
+        drag.current = null
+        return
+      }
+    }
     if (!hiveMode && isKviBoundaryAdmin && boundaryMode !== 'idle' && !middle) {
       const cell = boundaryCellAt(event)
+      const action = right ? 'remove' : 'add'
       setBoundaryHistory(history => [...history, boundaryDraft])
       const rectangle = event.shiftKey
-      setBoundaryDraft(cells => paintBoundaryCell(cells, cell, boundaryBrush))
+      setBoundaryDraft(cells => paintBoundaryCell(cells, cell, action))
       setBoundaryError(undefined)
       drag.current = {
         x: event.clientX, y: event.clientY, pointerId: event.pointerId, camera,
         start: tile(event), mode: 'pan', navigationOnly: false, canPan: false,
-        boundaryPaintAction: boundaryBrush, boundaryLastCell: cell,
+        boundaryPaintAction: action, boundaryLastCell: cell,
         boundaryRectangleStart: rectangle ? cell : undefined,
         boundaryStrokeBase: rectangle ? boundaryDraft : undefined,
       }
@@ -411,7 +420,6 @@ function GameMap({ hiveMode, canEdit, currentMember }: {
     setBoundaryDraft(boundaryCells(saved))
     setBoundaryHistory([])
     setBoundaryError(undefined)
-    setBoundaryBrush('add')
     setBoundaryOwnerId(savedOwnerKey(saved))
     setBoundaryColor(saved?.owner?.color ?? '#38bdf8')
     setBoundaryMode(saved ? 'edit' : 'draw')
@@ -423,7 +431,6 @@ function GameMap({ hiveMode, canEdit, currentMember }: {
     setBoundaryDraft(mode === 'edit' ? boundaryCells(saved) : [])
     setBoundaryHistory([])
     setBoundaryError(undefined)
-    setBoundaryBrush('add')
     setBoundaryMode(mode)
     focusPoint(boundaryTerritory, .18)
   }
@@ -475,6 +482,7 @@ function GameMap({ hiveMode, canEdit, currentMember }: {
       ? { ...item, owner: { allianceUid: item.owner!.allianceUid, name: item.owner!.name, tag: item.owner!.tag, color: owner.color }, updatedAt } : item) : boundaries
     const next = upsertTerritoryBoundary(recolored, {
       territoryId: boundaryTerritoryId, runs: cellsToRuns(boundaryDraft, 1), cellSize: 1,
+      cellAnchor: 'center',
       owner,
       updatedAt,
     })
@@ -579,13 +587,7 @@ function GameMap({ hiveMode, canEdit, currentMember }: {
           <Button variant="secondary" disabled={!hasSavedBoundary} onClick={() => void saveBoundaryOwnership()}><Save />Save ownership</Button>
           <Button variant="secondary" disabled={!hasSavedBoundary} onClick={() => void deleteBoundary()}><Trash2 />Delete</Button>
         </div> : <>
-          <div className="territory-cell-settings">
-            <div className="territory-brush-switch">
-              <button type="button" className={boundaryBrush === 'add' ? 'active' : ''} onClick={() => setBoundaryBrush('add')}><Paintbrush />Add cells</button>
-              <button type="button" className={boundaryBrush === 'remove' ? 'active' : ''} onClick={() => setBoundaryBrush('remove')}><Eraser />Erase</button>
-            </div>
-          </div>
-          <p className="territory-boundary-help">Paint freely with 1×1 coordinate cells. Hold Shift and drag from one corner to the other to fill or erase a rectangle. Middle-drag pans the map.</p>
+          <p className="territory-boundary-help">Left-click or drag to add cells. Right-click or drag to erase. Hold Shift with either mouse button to fill or erase a rectangle. Middle-drag pans the map.</p>
           <div className="territory-boundary-actions editing">
             <Button onClick={() => void saveBoundary()} disabled={!boundaryDraft.length}><Save />Save boundary</Button>
             <Button variant="secondary" onClick={undoBoundary} disabled={!boundaryHistory.length}><Undo2 />Undo</Button>
@@ -629,6 +631,7 @@ function GameMap({ hiveMode, canEdit, currentMember }: {
           onPointerDown={startGesture}
           onMouseDown={event => { if (event.button === 1) event.preventDefault() }}
           onAuxClick={event => { if (event.button === 1) event.preventDefault() }}
+          onContextMenu={event => { if (!hiveMode && boundaryMode !== 'idle') event.preventDefault() }}
           onPointerMove={pan}
           onPointerUp={endGesture}
           onPointerCancel={cancelGesture}

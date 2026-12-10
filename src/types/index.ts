@@ -87,6 +87,7 @@ export interface TerritoryBoundary {
   cells?: { x: number; y: number }[];
   runs?: { y: number; x1: number; x2: number }[];
   cellSize?: number;
+  cellAnchor?: "center";
   owner?: { allianceUid?: string; name: string; tag: string; color: string };
   updatedAt: string;
 }
