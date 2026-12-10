@@ -53,6 +53,13 @@ export function paintBoundaryCell(cells: MapPoint[], cell: MapPoint, action: 'ad
   return cells.some(item => `${item.x},${item.y}` === key) ? cells : [...cells, cell]
 }
 
+export function paintBoundaryCells(cells: MapPoint[], painted: MapPoint[], action: 'add' | 'remove') {
+  const paintedKeys = new Set(painted.map(cell => `${cell.x},${cell.y}`))
+  if (action === 'remove') return cells.filter(cell => !paintedKeys.has(`${cell.x},${cell.y}`))
+  const existing = new Set(cells.map(cell => `${cell.x},${cell.y}`))
+  return [...cells, ...painted.filter(cell => !existing.has(`${cell.x},${cell.y}`))]
+}
+
 export function paintBoundaryPath(cells: MapPoint[], from: MapPoint, to: MapPoint, cellSize: number, action: 'add' | 'remove') {
   let x0 = Math.round(from.x / cellSize), y0 = Math.round(from.y / cellSize)
   const x1 = Math.round(to.x / cellSize), y1 = Math.round(to.y / cellSize)
@@ -67,6 +74,36 @@ export function paintBoundaryPath(cells: MapPoint[], from: MapPoint, to: MapPoin
     if (twice <= dx) { error += dx; y0 += sy }
   }
   return next
+}
+
+export function rectangleBoundaryCells(from: MapPoint, to: MapPoint, cellSize: number) {
+  const minX = Math.min(from.x, to.x), maxX = Math.max(from.x, to.x)
+  const minY = Math.min(from.y, to.y), maxY = Math.max(from.y, to.y)
+  const cells: MapPoint[] = []
+  for (let x = minX; x <= maxX; x += cellSize) for (let y = minY; y <= maxY; y += cellSize) cells.push({ x, y })
+  return cells
+}
+
+export function cellsToRuns(cells: MapPoint[], cellSize = 1) {
+  const byY = new Map<number, number[]>()
+  for (const cell of cells) byY.set(cell.y, [...(byY.get(cell.y) ?? []), cell.x])
+  const runs: { y: number; x1: number; x2: number }[] = []
+  for (const [y, rawX] of [...byY].sort((a, b) => a[0] - b[0])) {
+    const xs = [...new Set(rawX)].sort((a, b) => a - b)
+    let x1 = xs[0], x2 = xs[0]
+    for (const x of xs.slice(1)) {
+      if (x === x2 + cellSize) x2 = x
+      else { runs.push({ y, x1, x2 }); x1 = x2 = x }
+    }
+    if (x1 != null) runs.push({ y, x1, x2 })
+  }
+  return runs
+}
+
+export function runsToCells(runs: { y: number; x1: number; x2: number }[], cellSize = 1) {
+  const cells: MapPoint[] = []
+  for (const run of runs) for (let x = run.x1; x <= run.x2; x += cellSize) cells.push({ x, y: run.y })
+  return cells
 }
 
 export function cellsAreConnected(cells: MapPoint[], cellSize: number) {

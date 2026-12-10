@@ -31,6 +31,10 @@ function drawTerritoryBoundary(ctx:CanvasRenderingContext2D,camera:Camera,w:numb
   const territory=TERRITORIES.find(item=>item.id===boundary.territoryId)
   if(!territory)return
   const color=boundary.owner?.color??'#9aa3ad'
+  if(boundary.runs?.length&&boundary.cellSize){
+    drawTerritoryRuns(ctx,camera,w,h,boundary.runs,boundary.cellSize,color,selected)
+    return
+  }
   if(boundary.cells?.length&&boundary.cellSize){
     drawTerritoryCells(ctx,camera,w,h,boundary.cells,boundary.cellSize,color,selected)
     return
@@ -39,6 +43,35 @@ function drawTerritoryBoundary(ctx:CanvasRenderingContext2D,camera:Camera,w:numb
   polygon(ctx,boundary.points.map(point=>project(point,camera,w,h)))
   ctx.fillStyle=`${color}${selected?'34':'22'}`;ctx.fill()
   ctx.strokeStyle=selected?'#ffd195':`${color}c8`;ctx.lineWidth=selected?2.5:1.4;ctx.stroke()
+}
+
+function uncoveredRunSegments(x1:number,x2:number,covers:{x1:number;x2:number}[],cellSize:number){
+  let segments=[{x1,x2}]
+  for(const cover of covers){
+    segments=segments.flatMap(segment=>{
+      if(cover.x2<segment.x1||cover.x1>segment.x2)return[segment]
+      const next:{x1:number;x2:number}[]=[]
+      if(cover.x1>segment.x1)next.push({x1:segment.x1,x2:cover.x1-cellSize})
+      if(cover.x2<segment.x2)next.push({x1:cover.x2+cellSize,x2:segment.x2})
+      return next
+    })
+  }
+  return segments
+}
+
+function drawTerritoryRuns(ctx:CanvasRenderingContext2D,camera:Camera,w:number,h:number,runs:{y:number;x1:number;x2:number}[],cellSize:number,color:string,selected:boolean){
+  const byY=new Map<number,{x1:number;x2:number}[]>()
+  for(const run of runs)byY.set(run.y,[...(byY.get(run.y)??[]),run])
+  ctx.save();ctx.fillStyle=`${color}${selected?'40':'28'}`;ctx.strokeStyle=selected?'#ffd195':`${color}d0`;ctx.lineWidth=selected?2.2:1.35
+  const line=(a:MapPoint,b:MapPoint)=>{const pa=project(a,camera,w,h),pb=project(b,camera,w,h);ctx.beginPath();ctx.moveTo(pa.x,pa.y);ctx.lineTo(pb.x,pb.y);ctx.stroke()}
+  for(const run of runs){
+    const right=run.x2+cellSize
+    polygon(ctx,[{x:run.x1,y:run.y},{x:right,y:run.y},{x:right,y:run.y+cellSize},{x:run.x1,y:run.y+cellSize}].map(point=>project(point,camera,w,h)));ctx.fill()
+    line({x:run.x1,y:run.y},{x:run.x1,y:run.y+cellSize});line({x:right,y:run.y},{x:right,y:run.y+cellSize})
+    for(const segment of uncoveredRunSegments(run.x1,run.x2,byY.get(run.y-cellSize)??[],cellSize))line({x:segment.x1,y:run.y},{x:segment.x2+cellSize,y:run.y})
+    for(const segment of uncoveredRunSegments(run.x1,run.x2,byY.get(run.y+cellSize)??[],cellSize))line({x:segment.x1,y:run.y+cellSize},{x:segment.x2+cellSize,y:run.y+cellSize})
+  }
+  ctx.restore()
 }
 
 function drawTerritoryCells(ctx:CanvasRenderingContext2D,camera:Camera,w:number,h:number,cells:MapPoint[],cellSize:number,color:string,selected:boolean){

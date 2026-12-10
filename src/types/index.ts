@@ -85,6 +85,7 @@ export interface TerritoryBoundary {
   /** Legacy polygon vertices, retained so older saved plans still render. */
   points?: { x: number; y: number }[];
   cells?: { x: number; y: number }[];
+  runs?: { y: number; x1: number; x2: number }[];
   cellSize?: number;
   owner?: { allianceUid?: string; name: string; tag: string; color: string };
   updatedAt: string;
