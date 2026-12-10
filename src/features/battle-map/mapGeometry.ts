@@ -8,9 +8,10 @@ export const TILE_HEIGHT = 40
 export interface MapPoint { x: number; y: number }
 export interface Camera { x: number; y: number; zoom: number }
 export interface FixedBuilding extends MapPoint { id: string; name: string; type: 'capital'|'turret'|'armory'; size: number }
-export interface TerritoryPoint extends MapPoint { id:string; name:string; level:1|2 }
+export type TerritoryLevel=1|2|3|4|5|6
+export interface TerritoryPoint extends MapPoint { id:string; name:string; level:TerritoryLevel }
 
-const territoryPoints=(level:1|2,name:string,points:Array<[number,number]>):TerritoryPoint[]=>{
+const territoryPoints=(level:TerritoryLevel,name:string,points:Array<[number,number]>):TerritoryPoint[]=>{
   const unique=new Map(points.map(([x,y])=>[`${x},${y}`,{id:`territory-${level}-${x}-${y}`,name,level,x,y}]))
   return [...unique.values()]
 }
@@ -21,13 +22,32 @@ export const LEVEL_1_TERRITORIES=territoryPoints(1,'Village#716',[
   [952,62],[847,29],[712,32],[581,37],[597,107],[475,134],[456,34],[343,38],
   [245,86],[210,23],[65,37],[37,190],[130,200],[31,367],[118,368],[39,483],
   [39,483],[33,641],[113,743],[254,736],[63,818],[302,831],[496,815],
+  [499,944],[946,791],
 ])
 export const LEVEL_2_TERRITORIES=territoryPoints(2,'Town#716',[
   [194,836],[152,657],[386,926],[407,778],[596,875],[729,775],[775,885],[861,842],
   [861,842],[827,380],[853,294],[829,100],[726,132],[637,219],[368,127],[236,188],
   [126,104],[237,304],[107,295],[138,477],
 ])
-export const TERRITORIES=[...LEVEL_1_TERRITORIES,...LEVEL_2_TERRITORIES]
+export const LEVEL_3_TERRITORIES=territoryPoints(3,'Chemical Plant#716',[
+  [217,581],[293,656],[389,689],[600,754],[756,661],[831,547],
+  [844,466],[729,300],[521,202],[400,233],[309,242],[204,409],
+])
+export const LEVEL_4_TERRITORIES=territoryPoints(4,'Energy Center#716',[
+  [291,501],[501,680],[714,564],[702,368],[578,288],[485,294],[304,413],
+])
+export const LEVEL_5_TERRITORIES=territoryPoints(5,'Military Base#716',[
+  [379,601],[651,668],[685,451],[381,341],
+])
+export const LEVEL_6_TERRITORIES=[
+  ...territoryPoints(6,'Tower City#716',[[419,483]]),
+  ...territoryPoints(6,'Free City#716',[[576,568]]),
+  ...territoryPoints(6,'Harbour City#716',[[557,402]]),
+]
+export const TERRITORIES=[
+  ...LEVEL_1_TERRITORIES,...LEVEL_2_TERRITORIES,...LEVEL_3_TERRITORIES,
+  ...LEVEL_4_TERRITORIES,...LEVEL_5_TERRITORIES,...LEVEL_6_TERRITORIES,
+]
 
 export const CAPITAL:FixedBuilding={id:'capital',name:'Capital',type:'capital',x:496,y:494,size:15}
 export const TURRETS:FixedBuilding[]=[

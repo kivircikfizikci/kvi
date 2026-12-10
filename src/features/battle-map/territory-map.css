@@ -1,5 +1,6 @@
 .territory-map-key {
   display: flex;
+  flex-wrap: wrap;
   gap: 14px;
   padding: 9px 16px;
   border-bottom: 1px solid var(--line);
@@ -29,3 +30,8 @@
   background: #e2a958;
   transform: rotate(45deg);
 }
+
+.territory-map-key .level-3 { background: #52c7c5; transform: rotate(45deg); }
+.territory-map-key .level-4 { background: #a985e8; transform: rotate(45deg); }
+.territory-map-key .level-5 { background: #e16f66; transform: rotate(45deg); }
+.territory-map-key .level-6 { background: #70a8f0; transform: rotate(45deg); }

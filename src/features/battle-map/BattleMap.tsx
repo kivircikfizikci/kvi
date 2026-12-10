@@ -327,7 +327,14 @@ function GameMap({ hiveMode, canEdit, currentMember }: {
     <aside className="map-sidebar">
       <header><h2>Game Map</h2><span>Last captured alliance positions</span></header>
       <div className="shield-zone-key"><i />Gray zone · Shields unavailable</div>
-      <div className="territory-map-key"><span><i className="level-1" />Level 1 · Village</span><span><i className="level-2" />Level 2 · Town</span></div>
+      <div className="territory-map-key">
+        <span><i className="level-1" />Level 1 · Village</span>
+        <span><i className="level-2" />Level 2 · Town</span>
+        <span><i className="level-3" />Level 3 · Chemical Plant</span>
+        <span><i className="level-4" />Level 4 · Energy Center</span>
+        <span><i className="level-5" />Level 5 · Military Base</span>
+        <span><i className="level-6" />Level 6 · Cities</span>
+      </div>
       <section className="tower-list">
         <h3>Alliance members <span>{towers.length}</span></h3>
         {towers.map(tower => <button key={tower.id} type="button"
