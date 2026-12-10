@@ -40,6 +40,73 @@ export function validateTerritoryBoundary(territory: TerritoryPoint, points: Map
   return null
 }
 
+export function boundaryCellForPoint(point: MapPoint, cellSize: number) {
+  return {
+    x: Math.max(0, Math.min(1000 - cellSize, Math.floor(point.x / cellSize) * cellSize)),
+    y: Math.max(0, Math.min(1000 - cellSize, Math.floor(point.y / cellSize) * cellSize)),
+  }
+}
+
+export function paintBoundaryCell(cells: MapPoint[], cell: MapPoint, action: 'add' | 'remove') {
+  const key = `${cell.x},${cell.y}`
+  if (action === 'remove') return cells.filter(item => `${item.x},${item.y}` !== key)
+  return cells.some(item => `${item.x},${item.y}` === key) ? cells : [...cells, cell]
+}
+
+export function paintBoundaryPath(cells: MapPoint[], from: MapPoint, to: MapPoint, cellSize: number, action: 'add' | 'remove') {
+  let x0 = Math.round(from.x / cellSize), y0 = Math.round(from.y / cellSize)
+  const x1 = Math.round(to.x / cellSize), y1 = Math.round(to.y / cellSize)
+  const dx = Math.abs(x1 - x0), sx = x0 < x1 ? 1 : -1
+  const dy = -Math.abs(y1 - y0), sy = y0 < y1 ? 1 : -1
+  let error = dx + dy, next = cells
+  while (true) {
+    next = paintBoundaryCell(next, { x: x0 * cellSize, y: y0 * cellSize }, action)
+    if (x0 === x1 && y0 === y1) break
+    const twice = 2 * error
+    if (twice >= dy) { error += dy; x0 += sx }
+    if (twice <= dx) { error += dx; y0 += sy }
+  }
+  return next
+}
+
+export function cellsAreConnected(cells: MapPoint[], cellSize: number) {
+  if (!cells.length) return false
+  const keys = new Set(cells.map(cell => `${cell.x},${cell.y}`))
+  const visited = new Set<string>()
+  const pending = [cells[0]]
+  while (pending.length) {
+    const cell = pending.pop()!
+    const key = `${cell.x},${cell.y}`
+    if (visited.has(key)) continue
+    visited.add(key)
+    for (const neighbor of [
+      { x: cell.x - cellSize, y: cell.y }, { x: cell.x + cellSize, y: cell.y },
+      { x: cell.x, y: cell.y - cellSize }, { x: cell.x, y: cell.y + cellSize },
+    ]) if (keys.has(`${neighbor.x},${neighbor.y}`)) pending.push(neighbor)
+  }
+  return visited.size === cells.length
+}
+
+export function validateTerritoryCells(territory: TerritoryPoint, cells: MapPoint[], cellSize: number) {
+  if (!cells.length) return 'Select at least one map cell.'
+  if (!cells.some(cell => territory.x >= cell.x && territory.x < cell.x + cellSize && territory.y >= cell.y && territory.y < cell.y + cellSize))
+    return 'The selected cells must include the territory building.'
+  if (!cellsAreConnected(cells, cellSize)) return 'Selected cells must form one connected region.'
+  return null
+}
+
+export function polygonToBoundaryCells(points: MapPoint[], cellSize: number) {
+  if (points.length < 3) return []
+  const minX = Math.max(0, Math.floor(Math.min(...points.map(point => point.x)) / cellSize) * cellSize)
+  const maxX = Math.min(1000 - cellSize, Math.ceil(Math.max(...points.map(point => point.x)) / cellSize) * cellSize)
+  const minY = Math.max(0, Math.floor(Math.min(...points.map(point => point.y)) / cellSize) * cellSize)
+  const maxY = Math.min(1000 - cellSize, Math.ceil(Math.max(...points.map(point => point.y)) / cellSize) * cellSize)
+  const cells: MapPoint[] = []
+  for (let x = minX; x <= maxX; x += cellSize) for (let y = minY; y <= maxY; y += cellSize)
+    if (pointInPolygon({ x: x + cellSize / 2, y: y + cellSize / 2 }, points)) cells.push({ x, y })
+  return cells
+}
+
 export function upsertTerritoryBoundary(boundaries: TerritoryBoundary[], boundary: TerritoryBoundary) {
   return [...boundaries.filter(item => item.territoryId !== boundary.territoryId), boundary]
 }

@@ -82,7 +82,11 @@ export interface MapTower {
 }
 export interface TerritoryBoundary {
   territoryId: string;
-  points: { x: number; y: number }[];
+  /** Legacy polygon vertices, retained so older saved plans still render. */
+  points?: { x: number; y: number }[];
+  cells?: { x: number; y: number }[];
+  cellSize?: number;
+  owner?: { allianceUid?: string; name: string; tag: string; color: string };
   updatedAt: string;
 }
 export interface StoredTerritoryBoundaryPlan {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { pointInPolygon, polygonSelfIntersects, upsertTerritoryBoundary, validateTerritoryBoundary } from './territoryBoundaries'
+import { boundaryCellForPoint, cellsAreConnected, paintBoundaryCell, paintBoundaryPath, pointInPolygon, polygonSelfIntersects, polygonToBoundaryCells, upsertTerritoryBoundary, validateTerritoryBoundary, validateTerritoryCells } from './territoryBoundaries'
 
 const territory = { id: 'territory-1-10-10', name: 'Village', level: 1 as const, x: 10, y: 10 }
 const square = [{ x: 5, y: 5 }, { x: 15, y: 5 }, { x: 15, y: 15 }, { x: 5, y: 15 }]
@@ -19,5 +19,17 @@ describe('territory boundaries', () => {
     expect(upsertTerritoryBoundary([old, { ...old, territoryId: 'b' }], next)).toEqual([
       { ...old, territoryId: 'b' }, next,
     ])
+  })
+  it('snaps, paints and validates coordinate cells', () => {
+    expect(boundaryCellForPoint({ x: 19, y: 21 }, 10)).toEqual({ x: 10, y: 20 })
+    const cells = paintBoundaryCell([], { x: 10, y: 10 }, 'add')
+    expect(paintBoundaryCell(cells, { x: 10, y: 10 }, 'add')).toEqual(cells)
+    expect(paintBoundaryCell(cells, { x: 10, y: 10 }, 'remove')).toEqual([])
+    expect(paintBoundaryPath([], { x: 0, y: 0 }, { x: 30, y: 0 }, 10, 'add')).toHaveLength(4)
+    const connected = [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }]
+    expect(cellsAreConnected(connected, 10)).toBe(true)
+    expect(cellsAreConnected([...connected, { x: 50, y: 50 }], 10)).toBe(false)
+    expect(validateTerritoryCells(territory, [{ x: 10, y: 10 }], 10)).toBeNull()
+    expect(polygonToBoundaryCells(square, 5)).toContainEqual({ x: 10, y: 10 })
   })
 })
