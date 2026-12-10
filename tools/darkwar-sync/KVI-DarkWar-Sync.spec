@@ -26,6 +26,7 @@ exe = EXE(
     a.datas,
     [],
     name='KVI-DarkWar-Sync',
+    version=os.path.join(SPECPATH, 'version_info.txt') if os.path.exists(os.path.join(SPECPATH, 'version_info.txt')) else None,
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,

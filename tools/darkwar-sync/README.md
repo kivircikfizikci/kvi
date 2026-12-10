@@ -2,6 +2,16 @@
 
 This optional Windows helper passively reads Dark War game responses for KVI Planner. It captures the game's network traffic and decodes the ranking responses; it does not use OCR, take screenshots, click, or modify the game.
 
+Current version: **1.1.0** (shown in the window title and in the EXE file properties).
+
+## Network transport (December 2026 game update)
+
+Dark War now prefers an encrypted WebSocket line (`wss://game-ds-ws-aws.omnilojoapps.com`), which passive capture cannot read, so a capture can finish with **zero packets** and no rows. The game still has a raw TCP line (`aws:8816`), but it only uses it when the WebSocket host is unreachable.
+
+- Click **Force TCP line** in the helper window once. It blocks the WebSocket host with a `hosts` entry, so the game falls back to `aws:8816` a few seconds after launch. Restart Dark War once. Click **Restore default line** to undo it.
+- Source builds can also use **Enable-DarkWarTcpTransport.cmd** / **Disable-DarkWarTcpTransport.cmd** in this folder for the same toggle.
+- If a capture still produces zero packets, the helper reads the newest Dark War client log and reports the line the game actually used.
+
 ## Data collected
 
 - Alliance members: permanent UID, current game name, R1-R5 rank, total power, Main Building Level, gender and country.

@@ -42,7 +42,8 @@ class SyncWindow:
         self.process: subprocess.Popen[str] | None = None
         self.closing = False
         self.root = tk.Tk()
-        self.root.title("KVI Dark War Sync")
+        self.version = getattr(darkwar_sync, "APP_VERSION", "dev")
+        self.root.title(f"KVI Dark War Sync v{self.version}")
         self.root.geometry("760x720")
         self.root.minsize(680, 650)
         self.root.configure(bg="#090c12")
@@ -67,6 +68,7 @@ class SyncWindow:
         titles.pack(side="left", pady=16)
         tk.Label(titles, text="DARK WAR SYNC", bg="#10151e", fg="#ff9a5a", font=("Segoe UI", 9, "bold")).pack(anchor="w")
         tk.Label(titles, text="Alliance & State Data Companion", bg="#10151e", fg="#e8edf5", font=("Segoe UI", 16, "bold")).pack(anchor="w")
+        tk.Label(header, text=f"v{self.version}", bg="#10151e", fg="#8b96a8", font=("Segoe UI", 9, "bold")).pack(side="right", padx=(0, 22))
 
         body = tk.Frame(self.root, bg="#090c12")
         body.pack(fill="both", expand=True, padx=24, pady=20)
@@ -88,6 +90,15 @@ class SyncWindow:
         self.start_capture_button.pack(side="left", fill="x", expand=True)
         self.finish_capture_button = ttk.Button(capture_actions, text="Finish & save JSON", style="Secondary.TButton", command=self.finish_capture, state="disabled")
         self.finish_capture_button.pack(side="left", fill="x", expand=True, padx=(10, 0))
+
+        transport_row = tk.Frame(body, bg="#090c12")
+        transport_row.pack(fill="x", pady=(10, 0))
+        self.transport_button = ttk.Button(transport_row, text="Force TCP line", style="Secondary.TButton", command=self.toggle_tcp_transport)
+        self.transport_button.pack(side="left")
+        self.transport_note = tk.Label(transport_row, text="", bg="#090c12", fg="#8b96a8", font=("Segoe UI", 9), anchor="w", justify="left")
+        self.transport_note.configure(wraplength=470)
+        self.transport_note.pack(side="left", padx=(10, 0), fill="x", expand=True)
+        self.refresh_transport_state()
 
         results = tk.Frame(body, bg="#10151e", highlightbackground="#2a3545", highlightthickness=1)
         results.pack(fill="x", pady=(16, 0))
@@ -200,7 +211,8 @@ class SyncWindow:
         captured_total = core_total + sum(int(summary.get(key) or 0) for key in ("statePlayerKills", "stateAllianceKills"))
         missing = summary.get("missing", [])
         if not captured_total:
-            self.set_status("Capture incomplete", "Ranking requests were seen, but their complete responses were not captured. Reopen each list, wait for it to load, then finish.", "#ff6b73")
+            detail = summary.get("warning") or "No game data was captured. Reopen the ranking screens while capture is running."
+            self.set_status("Capture incomplete", detail, "#ff6b73")
         elif missing:
             message = "Saved everything read. Red rows must be reopened in a new capture."
             if gap_bytes:
@@ -279,6 +291,27 @@ class SyncWindow:
         self.set_status("Starting capture...", "Preparing Windows packet capture", "#f6bd60")
         self.start_capture_button.configure(state="disabled")
         self.capture_request("/capture/start")
+
+    def refresh_transport_state(self):
+        forced = darkwar_sync.tcp_transport_forced()
+        self.transport_button.configure(text="Restore default line" if forced else "Force TCP line")
+        self.transport_note.configure(
+            text=(
+                "TCP line forced. Restart Dark War once before capturing."
+                if forced
+                else "If a capture finds 0 packets, click Force TCP line and restart Dark War."
+            )
+        )
+
+    def toggle_tcp_transport(self):
+        enabled = not darkwar_sync.tcp_transport_forced()
+        try:
+            message = darkwar_sync.set_tcp_transport_forced(enabled)
+        except Exception as error:
+            self.set_status("Action needed", str(error), "#ff6b73")
+            return
+        self.refresh_transport_state()
+        self.set_status("TCP line forced" if enabled else "Default line restored", message, "#61d095" if enabled else "#f6bd60")
 
     def finish_capture(self):
         self.set_status("Reading captured data...", "The JSON will be saved to your Desktop", "#f6bd60")

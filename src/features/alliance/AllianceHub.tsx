@@ -1195,6 +1195,11 @@ export function AllianceHub({
             sections present in the file are updated; missing sections remain
             unchanged.
           </p>
+          <p className="helper">
+            A capture that finds 0 packets means Dark War switched to its
+            encrypted WebSocket line. Open the sync app and click{" "}
+            <strong>Force TCP line</strong>, then restart the game.
+          </p>
           {syncState === "disconnected" && (
             <a
               className="btn btn-secondary wide"

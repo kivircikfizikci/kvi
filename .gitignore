@@ -1,5 +1,6 @@
 node_modules/
 tools/darkwar-sync/.venv/
+tools/darkwar-sync/version_info.txt
 __pycache__/
 *.pyc
 dist/

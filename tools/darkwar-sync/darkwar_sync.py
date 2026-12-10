@@ -29,7 +29,13 @@ import pydivert
 import zstandard as zstd
 
 
+APP_VERSION = "1.1.0"
 GAME_PORT = 8816
+TCP_TRANSPORT_HOST = "game-ds-ws-aws.omnilojoapps.com"
+TCP_FORCE_MARKER = "# KVI-DarkWar-TcpTransport"
+LEGACY_TCP_FORCE_MARKERS = ("KVI-TEMP-WSS-BLOCK",)
+HOSTS_FILE = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "drivers" / "etc" / "hosts"
+GAME_LOG_DIRECTORY = Path.home() / "AppData" / "LocalLow" / "READYGO" / "DarkWar"
 KEY_MASK = b"apszstdmask2026!"
 MASKED_KEY_DATA_INDEX = 39840
 MASKED_KEY_DATA_INDEX_HINTS = (39840, 39776)
@@ -252,6 +258,89 @@ def game_local_addresses() -> list[str]:
         except (ValueError, IndexError):
             continue
     return sorted(addresses)
+
+
+def latest_game_transport() -> dict[str, str] | None:
+    """Return the network line from the newest Dark War client log, if any."""
+    try:
+        logs = sorted(GAME_LOG_DIRECTORY.glob("*Log.txt"), key=lambda path: path.stat().st_mtime, reverse=True)
+    except OSError:
+        return None
+    for log in logs[:4]:
+        try:
+            text = log.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        proxy = ""
+        connect = ""
+        for line in text.splitlines():
+            if "insert proxy line - " in line:
+                proxy = line.split("insert proxy line - ", 1)[1].strip()
+            elif "smart Connect line " in line:
+                connect = line.split("smart Connect line ", 1)[1].strip()
+        if proxy or connect:
+            return {"log": log.name, "proxy": proxy, "connect": connect}
+    return None
+
+
+def transport_warning() -> str:
+    transport = latest_game_transport()
+    if not transport:
+        return (
+            "No game packets were captured on TCP 8816. Start Dark War, enter the game world, "
+            "then start capture and reopen the ranking screens."
+        )
+    line = transport.get("connect") or transport.get("proxy") or "unknown line"
+    if "websocket: true" in transport.get("proxy", "") or "ws://" in line or "wss://" in line:
+        return (
+            f"No game packets were captured: Dark War is using the WebSocket line {line}. "
+            "The helper can only read the raw TCP 8816 line. Click Force TCP line in the helper, "
+            "restart Dark War, then reopen the ranking screens during capture."
+        )
+    return (
+        f"No game packets were captured. Dark War's last connection was {line}. "
+        "Start capture, then reopen the ranking screens while the game is running."
+    )
+
+
+def hosts_with_tcp_force(content: str, enabled: bool) -> str:
+    """Return hosts file content with the WebSocket blocking entry added or removed."""
+    markers = (TCP_FORCE_MARKER, *LEGACY_TCP_FORCE_MARKERS)
+    lines = [line.rstrip("\r") for line in content.split("\n") if not any(marker in line for marker in markers)]
+    while lines and not lines[-1].strip():
+        lines.pop()
+    if enabled:
+        lines.append(f"127.0.0.1 {TCP_TRANSPORT_HOST} {TCP_FORCE_MARKER}")
+    if not lines:
+        return ""
+    return "\r\n".join(lines) + "\r\n"
+
+
+def tcp_transport_forced() -> bool:
+    try:
+        content = HOSTS_FILE.read_bytes().decode("latin-1")
+    except OSError:
+        return False
+    return any(TCP_FORCE_MARKER in line for line in content.splitlines())
+
+
+def set_tcp_transport_forced(enabled: bool) -> str:
+    try:
+        content = HOSTS_FILE.read_bytes().decode("latin-1")
+    except OSError as error:
+        raise SyncError(f"Could not read the Windows hosts file: {error}") from error
+    updated = hosts_with_tcp_force(content, enabled)
+    try:
+        HOSTS_FILE.write_bytes(updated.encode("latin-1"))
+    except OSError as error:
+        raise SyncError(f"Could not update the Windows hosts file, administrator access is required: {error}") from error
+    subprocess.run(["ipconfig", "/flushdns"], capture_output=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    if enabled:
+        return (
+            f"The encrypted WebSocket host ({TCP_TRANSPORT_HOST}) is blocked, so Dark War falls back to the "
+            "raw TCP 8816 line within a few seconds. Restart Dark War once before capturing."
+        )
+    return "The hosts entry was removed. Dark War uses its default WebSocket line again after the next restart."
 
 
 def write_raw_ip_pcapng(path: Path, packets: list[tuple[int, bytes]]):
@@ -1174,8 +1263,11 @@ class CaptureService:
             kill_count = len(result.get("statePlayerKillRanking", [])) + len(result.get("stateAllianceKillRanking", []))
             server_gap_bytes = int(result["captureSummary"].get("serverGapBytes") or 0)
             if not result["players"] and not state_player_count and not state_alliance_count and not kill_count:
-                result["captureSummary"]["warning"] = "Ranking requests were seen, but no complete ranking response was decoded. Reopen the listed screens and wait for each list to finish loading before Finish."
-                print(f"[WARNING] No complete ranking response was decoded. Diagnostics were saved to {pcap_path}.", flush=True)
+                if int(result["captureSummary"].get("capturedPackets") or 0) == 0:
+                    result["captureSummary"]["warning"] = transport_warning()
+                else:
+                    result["captureSummary"]["warning"] = "Ranking requests were seen, but no complete ranking response was decoded. Reopen the listed screens and wait for each list to finish loading before Finish."
+                print(f"[WARNING] {result['captureSummary']['warning']}", flush=True)
             elif result["captureSummary"].get("missing") and server_gap_bytes:
                 result["captureSummary"]["warning"] = f"The Windows capture stream had {server_gap_bytes} missing server bytes. Saved complete categories; retry the red categories in a new capture."
                 print(f"[WARNING] Capture stream had {server_gap_bytes} missing server bytes.", flush=True)
