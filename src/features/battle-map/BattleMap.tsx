@@ -1,9 +1,9 @@
-import { Crosshair, Download, LocateFixed, Zap, ZoomIn, ZoomOut } from 'lucide-react'
+import { Crosshair, Download, LocateFixed, Pencil, Save, Trash2, Undo2, Zap, ZoomIn, ZoomOut } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
 import { Button } from '../../components/ui'
 import { db } from '../../db'
-import type { MapTower } from '../../types'
-import { clampCoordinate, exportCamera, TILE_HEIGHT, TILE_WIDTH, unproject, type Camera, type MapPoint, type Rect } from './mapGeometry'
+import type { MapTower, TerritoryBoundary } from '../../types'
+import { clampCoordinate, exportCamera, project, TERRITORIES, TILE_HEIGHT, TILE_WIDTH, unproject, type Camera, type MapPoint, type Rect } from './mapGeometry'
 import { renderBattleMap } from './mapRenderer'
 import { BlackGoldBattlefield } from './BlackGoldBattlefield'
 import { capturedPositionForMember, hivePlacementForMember, type HiveMemberIdentity } from './hiveFindMe'
@@ -11,6 +11,7 @@ import { useMapPinch, zoomMapBetween } from './useMapPinch'
 import { useHivePlanner } from './useHivePlanner'
 import { HivePanel } from './HivePanel'
 import { adjustHiveArea, boundsBetween, chamberBounds, hiveAreaHandle, hiveSettingsError, type HiveAreaChange, type HiveAreaHandle } from './hiveLayout'
+import { upsertTerritoryBoundary, validateTerritoryBoundary } from './territoryBoundaries'
 import './battle-map.css'
 import './territory-map.css'
 import './hive-planner.css'
@@ -39,7 +40,7 @@ function GameMap({ hiveMode, canEdit, currentMember }: {
   const drag = useRef<{
     x: number; y: number; pointerId: number; camera: Camera; start: MapPoint
     mode: ReturnType<typeof useHivePlanner>['mode']; navigationOnly: boolean; canPan: boolean
-    handle?: HiveAreaHandle; chamberOffset?: MapPoint
+    handle?: HiveAreaHandle; chamberOffset?: MapPoint; boundaryVertex?: number
   } | null>(null)
   const fitted = useRef(false)
   const [preview, setPreview] = useState<HiveAreaChange>()
@@ -56,6 +57,15 @@ function GameMap({ hiveMode, canEdit, currentMember }: {
   const [findMessage, setFindMessage] = useState<string>()
   const [loaded, setLoaded] = useState(false)
   const [failed, setFailed] = useState(false)
+  const [boundaries, setBoundaries] = useState<TerritoryBoundary[]>([])
+  const [boundaryTerritoryId, setBoundaryTerritoryId] = useState(TERRITORIES[0].id)
+  const [boundaryMode, setBoundaryMode] = useState<'idle' | 'draw' | 'edit'>('idle')
+  const [boundaryDraft, setBoundaryDraft] = useState<MapPoint[]>([])
+  const [boundaryHistory, setBoundaryHistory] = useState<MapPoint[][]>([])
+  const [boundaryError, setBoundaryError] = useState<string>()
+  const [pointer, setPointer] = useState<MapPoint>()
+  const isKviBoundaryAdmin = canEdit && currentMember?.name.trim().toLocaleLowerCase('en-US') === 'kvi'
+  const boundaryTerritory = TERRITORIES.find(item => item.id === boundaryTerritoryId) ?? TERRITORIES[0]
   const hiveTowers = useMemo(() => {
     const players = new Map(hive.roster.map(player => [player.id, player]))
     return hive.placements.map(placement => ({
@@ -70,6 +80,7 @@ function GameMap({ hiveMode, canEdit, currentMember }: {
     : towers
   const selected = hiveMode ? hive.selectedId : selectedId
   const { bounds, chamber } = hive.settings
+  const hasSavedBoundary = boundaries.some(item => item.territoryId === boundaryTerritoryId)
 
   useEffect(() => {
     let active = true
@@ -109,6 +120,18 @@ function GameMap({ hiveMode, canEdit, currentMember }: {
   }, [hiveMode])
 
   useEffect(() => {
+    let active = true
+    const load = async () => {
+      const plan = await db.territoryBoundaryPlans.get('primary')
+      if (active) setBoundaries(plan?.boundaries ?? [])
+    }
+    const refresh = () => void load()
+    refresh()
+    window.addEventListener('planner-local-change', refresh)
+    return () => { active = false; window.removeEventListener('planner-local-change', refresh) }
+  }, [])
+
+  useEffect(() => {
     const node = wrapRef.current
     if (!node) return
     const observer = new ResizeObserver(([entry]) => {
@@ -139,13 +162,18 @@ function GameMap({ hiveMode, canEdit, currentMember }: {
     canvas.style.height = `${size.height}px`
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
     renderBattleMap(ctx, size.width, size.height, camera, visibleTowers, {
-      selectedId: selected, hive: hiveMode ? {
+      selectedId: selected, pointer: !hiveMode && boundaryMode !== 'idle' ? pointer : undefined,
+      territoryBoundaries: !hiveMode ? boundaries : undefined,
+      territoryEditor: !hiveMode && isKviBoundaryAdmin ? {
+        territoryId: boundaryTerritoryId, points: boundaryDraft, active: boundaryMode !== 'idle',
+      } : undefined,
+      hive: hiveMode ? {
         bounds, chamber, preview, chamberPreview, showPower,
         invalidChamber: Boolean(chamberPreview && hiveSettingsError({ ...hive.settings, chamber: chamberPreview })),
         editing: hive.mode === 'edit-area',
       } : undefined,
     })
-  }, [size, camera, visibleTowers, selected, hiveMode, bounds, chamber, preview, chamberPreview, hive.mode, hive.settings, showPower])
+  }, [size, camera, visibleTowers, selected, hiveMode, bounds, chamber, preview, chamberPreview, hive.mode, hive.settings, showPower, boundaries, boundaryMode, boundaryDraft, boundaryTerritoryId, pointer, isKviBoundaryAdmin])
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -170,6 +198,15 @@ function GameMap({ hiveMode, canEdit, currentMember }: {
     return { x: clampCoordinate(point.x), y: clampCoordinate(point.y) }
   }
 
+  function boundaryVertexAt(event: PointerEvent<HTMLCanvasElement>) {
+    const box = event.currentTarget.getBoundingClientRect()
+    const sx = event.clientX - box.left, sy = event.clientY - box.top
+    return boundaryDraft.findIndex(point => {
+      const screen = project(point, camera, size.width, size.height)
+      return Math.hypot(screen.x - sx, screen.y - sy) <= 12
+    })
+  }
+
   function areaChange(start: MapPoint, end: MapPoint, handle: HiveAreaHandle) {
     return adjustHiveArea(bounds, handle, { x: end.x - start.x, y: end.y - start.y })
   }
@@ -187,6 +224,16 @@ function GameMap({ hiveMode, canEdit, currentMember }: {
       drag.current = null
       setPreview(undefined)
       setChamberPreview(undefined)
+      return
+    }
+    if (!hiveMode && isKviBoundaryAdmin && boundaryMode !== 'idle' && !middle) {
+      const vertex = boundaryMode === 'edit' ? boundaryVertexAt(event) : -1
+      if (vertex >= 0) setBoundaryHistory(history => [...history, boundaryDraft])
+      drag.current = {
+        x: event.clientX, y: event.clientY, pointerId: event.pointerId, camera,
+        start: tile(event), mode: 'pan', navigationOnly: false, canPan: false,
+        boundaryVertex: vertex >= 0 ? vertex : undefined,
+      }
       return
     }
     const mode = hiveMode && !middle ? hive.mode : 'pan'
@@ -210,9 +257,16 @@ function GameMap({ hiveMode, canEdit, currentMember }: {
   }
 
   function pan(event: PointerEvent<HTMLCanvasElement>) {
+    if (!hiveMode && boundaryMode !== 'idle') setPointer(worldPoint(event))
     if (pinch.move(event)) return
     const start = drag.current
     if (!start || start.pointerId !== event.pointerId) return
+    if (start.boundaryVertex != null) {
+      const point = tile(event)
+      setBoundaryDraft(points => points.map((current, index) => index === start.boundaryVertex ? point : current))
+      setBoundaryError(undefined)
+      return
+    }
     if (start.chamberOffset) {
       setChamberPreview(chamberAtPointer(tile(event), start.chamberOffset))
       return
@@ -251,6 +305,15 @@ function GameMap({ hiveMode, canEdit, currentMember }: {
     setPreview(undefined)
     setChamberPreview(undefined)
     setMiddlePan(false)
+    if (!hiveMode && isKviBoundaryAdmin && boundaryMode !== 'idle' && !wasPinching && event.button === 0) {
+      if (boundaryMode === 'draw' && Math.hypot(event.clientX - start.x, event.clientY - start.y) < 6) {
+        const point = tile(event)
+        setBoundaryHistory(history => [...history, boundaryDraft])
+        setBoundaryDraft(points => [...points, point])
+        setBoundaryError(undefined)
+      }
+      return
+    }
     if (!hiveMode || wasPinching || start.navigationOnly || event.button !== 0) return
     const point = tile(event)
     if (start.chamberOffset) {
@@ -278,6 +341,67 @@ function GameMap({ hiveMode, canEdit, currentMember }: {
       x: clampCenter(point.x), y: clampCenter(point.y),
       zoom: Math.max(current.zoom, minZoom),
     }))
+  }
+
+  function selectBoundaryTerritory(id: string) {
+    const territory = TERRITORIES.find(item => item.id === id)
+    if (!territory) return
+    setBoundaryTerritoryId(id)
+    setBoundaryMode('idle')
+    setBoundaryDraft([])
+    setBoundaryHistory([])
+    setBoundaryError(undefined)
+    focusPoint(territory, .12)
+  }
+
+  function beginBoundary(mode: 'draw' | 'edit') {
+    const saved = boundaries.find(item => item.territoryId === boundaryTerritoryId)
+    setBoundaryDraft(mode === 'edit' ? structuredClone(saved?.points ?? []) : [])
+    setBoundaryHistory([])
+    setBoundaryError(undefined)
+    setBoundaryMode(mode)
+    focusPoint(boundaryTerritory, .18)
+  }
+
+  function undoBoundary() {
+    const previous = boundaryHistory.at(-1)
+    if (!previous) return
+    setBoundaryDraft(previous)
+    setBoundaryHistory(history => history.slice(0, -1))
+    setBoundaryError(undefined)
+  }
+
+  function setBoundaryCoordinate(index: number, axis: 'x' | 'y', value: number) {
+    setBoundaryHistory(history => [...history, boundaryDraft])
+    setBoundaryDraft(points => points.map((point, pointIndex) => pointIndex === index
+      ? { ...point, [axis]: clampCoordinate(value) } : point))
+    setBoundaryError(undefined)
+  }
+
+  async function saveBoundary() {
+    const error = validateTerritoryBoundary(boundaryTerritory, boundaryDraft)
+    if (error) { setBoundaryError(error); return }
+    const updatedAt = new Date().toISOString()
+    const next = upsertTerritoryBoundary(boundaries, {
+      territoryId: boundaryTerritoryId, points: boundaryDraft, updatedAt,
+    })
+    await db.territoryBoundaryPlans.put({ id: 'primary', boundaries: next, updatedAt })
+    setBoundaries(next)
+    setBoundaryMode('idle')
+    setBoundaryDraft([])
+    setBoundaryHistory([])
+    window.dispatchEvent(new Event('planner-local-change'))
+  }
+
+  async function deleteBoundary() {
+    const updatedAt = new Date().toISOString()
+    const next = boundaries.filter(item => item.territoryId !== boundaryTerritoryId)
+    await db.territoryBoundaryPlans.put({ id: 'primary', boundaries: next, updatedAt })
+    setBoundaries(next)
+    setBoundaryMode('idle')
+    setBoundaryDraft([])
+    setBoundaryHistory([])
+    window.dispatchEvent(new Event('planner-local-change'))
   }
 
   function findMyPosition() {
@@ -308,7 +432,8 @@ function GameMap({ hiveMode, canEdit, currentMember }: {
     if (!ctx) return
     const view = hiveMode ? fitHive(bounds, canvas.width, canvas.height) : exportCamera(towers, canvas.width, canvas.height)
     renderBattleMap(ctx, canvas.width, canvas.height, view, visibleTowers, {
-      exportMode: true, hive: hiveMode ? { bounds, chamber, showPower } : undefined,
+      exportMode: true, territoryBoundaries: hiveMode ? undefined : boundaries,
+      hive: hiveMode ? { bounds, chamber, showPower } : undefined,
     })
     canvas.toBlob(blob => {
       if (!blob) return
@@ -335,6 +460,52 @@ function GameMap({ hiveMode, canEdit, currentMember }: {
         <span><i className="level-5" />Level 5 · Military Base</span>
         <span><i className="level-6" />Level 6 · Cities</span>
       </div>
+      {isKviBoundaryAdmin && <section className="territory-boundary-editor">
+        <div className="territory-boundary-title">
+          <span><Pencil />Territory Boundary Editor</span>
+          <small>kvi only</small>
+        </div>
+        <label>Territory building
+          <select value={boundaryTerritoryId} onChange={event => selectBoundaryTerritory(event.target.value)}>
+            {TERRITORIES.map(territory => <option key={territory.id} value={territory.id}>
+              L{territory.level} · {territory.name} · X:{territory.x} Y:{territory.y}
+            </option>)}
+          </select>
+        </label>
+        <div className="territory-boundary-status">
+          <strong>{boundaryTerritory.name}</strong>
+          <span>X:{boundaryTerritory.x} · Y:{boundaryTerritory.y} · {hasSavedBoundary ? 'Boundary saved' : 'Not drawn'}</span>
+        </div>
+        {boundaryMode === 'idle' ? <div className="territory-boundary-actions">
+          <Button onClick={() => beginBoundary('draw')}><Pencil />Draw new</Button>
+          <Button variant="secondary" disabled={!hasSavedBoundary} onClick={() => beginBoundary('edit')}>Edit boundary</Button>
+          <Button variant="secondary" disabled={!hasSavedBoundary} onClick={() => void deleteBoundary()}><Trash2 />Delete</Button>
+        </div> : <>
+          <p className="territory-boundary-help">{boundaryMode === 'draw'
+            ? 'Click the map to add corners in order. Middle-drag still pans the map.'
+            : 'Drag a corner on the map or edit its exact coordinates below.'}</p>
+          <div className="territory-boundary-actions editing">
+            <Button onClick={() => void saveBoundary()} disabled={boundaryDraft.length < 3}><Save />Save boundary</Button>
+            <Button variant="secondary" onClick={undoBoundary} disabled={!boundaryHistory.length}><Undo2 />Undo</Button>
+            <Button variant="secondary" onClick={() => { setBoundaryMode('idle'); setBoundaryDraft([]); setBoundaryHistory([]); setBoundaryError(undefined) }}>Cancel</Button>
+          </div>
+          {boundaryError && <div className="territory-boundary-error">{boundaryError}</div>}
+          <div className="territory-vertex-list">
+            {boundaryDraft.map((point, index) => <div key={index}>
+              <span>{index + 1}</span>
+              <label>X<input type="number" min="0" max="999" value={point.x}
+                onChange={event => setBoundaryCoordinate(index, 'x', Number(event.target.value))} /></label>
+              <label>Y<input type="number" min="0" max="999" value={point.y}
+                onChange={event => setBoundaryCoordinate(index, 'y', Number(event.target.value))} /></label>
+              <button type="button" aria-label="Remove boundary point" onClick={() => {
+                setBoundaryHistory(history => [...history, boundaryDraft])
+                setBoundaryDraft(points => points.filter((_, pointIndex) => pointIndex !== index))
+              }}><Trash2 /></button>
+            </div>)}
+            {!boundaryDraft.length && <small>No boundary points yet.</small>}
+          </div>
+        </>}
+      </section>}
       <section className="tower-list">
         <h3>Alliance members <span>{towers.length}</span></h3>
         {towers.map(tower => <button key={tower.id} type="button"
@@ -365,7 +536,7 @@ function GameMap({ hiveMode, canEdit, currentMember }: {
       </div>
       <div ref={wrapRef} className="map-canvas-wrap">
         <canvas ref={canvasRef} aria-label={hiveMode ? 'Hive plan map' : 'Game map'}
-          className={middlePan || chamberPreview ? 'hive-middle-pan' : hiveMode && hive.mode !== 'pan' ? 'hive-targeting' : undefined}
+          className={middlePan || chamberPreview ? 'hive-middle-pan' : hiveMode && hive.mode !== 'pan' ? 'hive-targeting' : boundaryMode !== 'idle' ? 'territory-drawing' : undefined}
           onPointerDown={startGesture}
           onMouseDown={event => { if (event.button === 1) event.preventDefault() }}
           onAuxClick={event => { if (event.button === 1) event.preventDefault() }}

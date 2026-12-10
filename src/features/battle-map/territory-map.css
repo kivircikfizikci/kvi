@@ -35,3 +35,40 @@
 .territory-map-key .level-4 { background: #a985e8; transform: rotate(45deg); }
 .territory-map-key .level-5 { background: #e16f66; transform: rotate(45deg); }
 .territory-map-key .level-6 { background: #70a8f0; transform: rotate(45deg); }
+
+.territory-boundary-editor {
+  padding: 12px;
+  border-bottom: 1px solid var(--line);
+  background: #121925;
+}
+
+.territory-boundary-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
+.territory-boundary-title span { display: flex; align-items: center; gap: 6px; color: #f4c08f; font-size: .74rem; font-weight: 800; }
+.territory-boundary-title svg { width: 14px; height: 14px; }
+.territory-boundary-title small { color: #ff9e65; border: 1px solid #68422d; border-radius: 10px; padding: 2px 6px; font-size: .58rem; }
+.territory-boundary-editor>label { display: flex; flex-direction: column; gap: 5px; color: #8f9bad; font-size: .67rem; }
+.territory-boundary-editor select { min-width: 0; width: 100%; height: 34px; color: #e3e9f1; background: #0c121b; border: 1px solid #303a49; border-radius: 5px; padding: 0 8px; }
+.territory-boundary-status { display: flex; flex-direction: column; gap: 3px; padding: 9px 0; }
+.territory-boundary-status strong { color: #e9eef5; font-size: .73rem; }
+.territory-boundary-status span { color: #788699; font-size: .62rem; }
+.territory-boundary-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.territory-boundary-actions .btn:first-child { grid-column: 1 / -1; }
+.territory-boundary-actions .btn { min-height: 32px; height: 32px; padding: 0 8px; font-size: .67rem; }
+.territory-boundary-actions .btn svg { width: 13px; height: 13px; }
+.territory-boundary-help { margin: 0 0 9px; color: #9ca9b9; font-size: .65rem; line-height: 1.45; }
+.territory-boundary-error { margin-top: 8px; padding: 7px 8px; border: 1px solid #763d45; border-radius: 5px; color: #ffadb5; background: #341b20; font-size: .64rem; line-height: 1.35; }
+.territory-vertex-list { max-height: 190px; overflow: auto; margin-top: 9px; display: flex; flex-direction: column; gap: 5px; }
+.territory-vertex-list>div { display: grid; grid-template-columns: 20px 1fr 1fr 26px; gap: 5px; align-items: end; }
+.territory-vertex-list>div>span { color: #f2be8b; text-align: center; font-size: .65rem; padding-bottom: 8px; }
+.territory-vertex-list label { color: #768396; font-size: .58rem; display: flex; flex-direction: column; gap: 2px; }
+.territory-vertex-list input { width: 100%; min-width: 0; height: 28px; color: #e3e9f1; background: #0c121b; border: 1px solid #303a49; border-radius: 4px; padding: 0 5px; font-size: .67rem; }
+.territory-vertex-list button { width: 26px; height: 28px; display: grid; place-items: center; color: #c98089; background: #21151a; border: 1px solid #49303a; border-radius: 4px; }
+.territory-vertex-list button svg { width: 12px; }
+.territory-vertex-list>small { color: #6f7c8f; text-align: center; padding: 8px; font-size: .64rem; }
+.map-canvas-wrap canvas.territory-drawing { cursor: crosshair; }

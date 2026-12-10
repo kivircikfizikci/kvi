@@ -1,4 +1,4 @@
-import type { MapTower } from '../../types'
+import type { MapTower, TerritoryBoundary } from '../../types'
 import { formatPower } from '../../utils/format'
 import { ARMORIES, CAPITAL, CAPITAL_BLOCKED, TERRITORIES, type Camera, type MapPoint, type Rect, type TerritoryPoint, clampCoordinate, fixedBuildingFootprint, gridStepForZoom, MAP_MAX, project, TILE_HEIGHT, TILE_WIDTH, TURRETS, unproject } from './mapGeometry'
 import { chamberBounds, type HiveAreaChange } from './hiveLayout'
@@ -11,6 +11,8 @@ interface RenderOptions {
   selectedId?: string | null
   pointer?: MapPoint | null
   exportMode?: boolean
+  territoryBoundaries?: TerritoryBoundary[]
+  territoryEditor?: { territoryId: string; points: MapPoint[]; active: boolean }
   hive?: { bounds: Rect; chamber: MapPoint; preview?: HiveAreaChange; chamberPreview?: MapPoint; invalidChamber?: boolean; editing?: boolean; showPower?: boolean }
 }
 const polygon=(ctx:CanvasRenderingContext2D,points:{x:number;y:number}[])=>{ctx.beginPath();points.forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y));ctx.closePath()}
@@ -25,6 +27,24 @@ function territoryMarker(ctx:CanvasRenderingContext2D,point:MapPoint,territory:T
   if(territory.level===1)ctx.arc(0,0,radius,0,Math.PI*2)
   else{ctx.moveTo(0,-radius);ctx.lineTo(radius,0);ctx.lineTo(0,radius);ctx.lineTo(-radius,0);ctx.closePath()}
   ctx.fill();ctx.stroke();ctx.fillStyle='#10151e';ctx.textAlign='center';ctx.textBaseline='middle';ctx.font=`800 ${Math.max(7,radius)}px Inter, system-ui`;ctx.fillText(String(territory.level),0,.5);ctx.restore()
+}
+function drawTerritoryBoundary(ctx:CanvasRenderingContext2D,camera:Camera,w:number,h:number,boundary:TerritoryBoundary,selected:boolean){
+  const territory=TERRITORIES.find(item=>item.id===boundary.territoryId)
+  if(!territory||boundary.points.length<3)return
+  const color=TERRITORY_COLORS[territory.level]
+  polygon(ctx,boundary.points.map(point=>project(point,camera,w,h)))
+  ctx.fillStyle=`${color}${selected?'32':'18'}`;ctx.fill()
+  ctx.strokeStyle=selected?'#ffd195':`${color}b8`;ctx.lineWidth=selected?2.5:1.4;ctx.stroke()
+}
+
+function drawTerritoryDraft(ctx:CanvasRenderingContext2D,camera:Camera,w:number,h:number,points:MapPoint[]){
+  if(!points.length)return
+  const screen=points.map(point=>project(point,camera,w,h))
+  ctx.save();ctx.strokeStyle='#ffd195';ctx.fillStyle='rgba(255,209,149,.18)';ctx.lineWidth=2.5
+  ctx.beginPath();screen.forEach((point,index)=>index?ctx.lineTo(point.x,point.y):ctx.moveTo(point.x,point.y))
+  if(points.length>=3){ctx.closePath();ctx.fill()}ctx.stroke()
+  for(const point of screen){ctx.beginPath();ctx.arc(point.x,point.y,6,0,Math.PI*2);ctx.fillStyle='#111924';ctx.fill();ctx.strokeStyle='#ffd195';ctx.lineWidth=2;ctx.stroke()}
+  ctx.restore()
 }
 export function drawPlayerMarker(ctx:CanvasRenderingContext2D,x:number,y:number,color:string,scale:number,pawn:boolean){ctx.save();ctx.translate(x,y);ctx.shadowColor='rgba(0,0,0,.6)';ctx.shadowBlur=9;ctx.shadowOffsetY=4;ctx.fillStyle=color;ctx.strokeStyle='rgba(255,255,255,.85)';ctx.lineWidth=2;if(!pawn){const r=10*scale;ctx.beginPath();ctx.moveTo(0,r);ctx.bezierCurveTo(-r*.25,r*.35,-r,-r*.05,-r,-r*.72);ctx.bezierCurveTo(-r,-r*1.35,-r*.55,-r*1.78,0,-r*1.78);ctx.bezierCurveTo(r*.55,-r*1.78,r,-r*1.35,r,-r*.72);ctx.bezierCurveTo(r,-r*.05,r*.25,r*.35,0,r);ctx.closePath();ctx.fill();ctx.stroke();ctx.fillStyle='rgba(8,15,24,.55)';ctx.beginPath();ctx.arc(0,-r*.75,r*.3,0,Math.PI*2);ctx.fill()}else{const r=16*scale;ctx.beginPath();ctx.arc(0,-r*.72,r*.3,0,Math.PI*2);ctx.fill();ctx.stroke();ctx.beginPath();ctx.moveTo(-r*.28,-r*.34);ctx.bezierCurveTo(-r*.18,-r*.12,-r*.2,r*.08,-r*.48,r*.42);ctx.lineTo(r*.48,r*.42);ctx.bezierCurveTo(r*.2,r*.08,r*.18,-r*.12,r*.28,-r*.34);ctx.closePath();ctx.fill();ctx.stroke();ctx.beginPath();ctx.roundRect(-r*.62,r*.38,r*1.24,r*.28,r*.12);ctx.fill();ctx.stroke();ctx.beginPath();ctx.roundRect(-r*.78,r*.62,r*1.56,r*.3,r*.12);ctx.fill();ctx.stroke()}ctx.restore()}
 
@@ -52,6 +72,8 @@ export function renderBattleMap(ctx:CanvasRenderingContext2D,w:number,h:number,c
   area(ctx,camera,w,h,CAPITAL_BLOCKED.minX,CAPITAL_BLOCKED.maxX,CAPITAL_BLOCKED.minY,CAPITAL_BLOCKED.maxY,'rgba(187,63,63,.18)','rgba(255,100,100,.65)')
   for(const b of ARMORIES){const footprint=fixedBuildingFootprint(b);area(ctx,camera,w,h,footprint.minX,footprint.maxX,footprint.minY,footprint.maxY,'rgba(74,112,146,.14)','rgba(103,167,221,.34)')}
   for(const b of TURRETS){const footprint=fixedBuildingFootprint(b);area(ctx,camera,w,h,footprint.minX,footprint.maxX,footprint.minY,footprint.maxY,'rgba(182,118,54,.18)','rgba(246,171,88,.5)')}
+  for(const boundary of options.territoryBoundaries??[])drawTerritoryBoundary(ctx,camera,w,h,boundary,boundary.territoryId===options.territoryEditor?.territoryId)
+  if(options.territoryEditor?.active)drawTerritoryDraft(ctx,camera,w,h,options.territoryEditor.points)
   const visibleTerritories=options.hive?[]:TERRITORIES.filter(t=>t.x>=minX-5&&t.x<=maxX+5&&t.y>=minY-5&&t.y<=maxY+5)
   for(const territory of visibleTerritories){const p=project(territory,camera,w,h);territoryMarker(ctx,p,territory,camera.zoom)}
   if (options.hive && chamber) {

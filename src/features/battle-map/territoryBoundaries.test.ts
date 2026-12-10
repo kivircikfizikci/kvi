@@ -1,0 +1,23 @@
+import { describe, expect, it } from 'vitest'
+import { pointInPolygon, polygonSelfIntersects, upsertTerritoryBoundary, validateTerritoryBoundary } from './territoryBoundaries'
+
+const territory = { id: 'territory-1-10-10', name: 'Village', level: 1 as const, x: 10, y: 10 }
+const square = [{ x: 5, y: 5 }, { x: 15, y: 5 }, { x: 15, y: 15 }, { x: 5, y: 15 }]
+
+describe('territory boundaries', () => {
+  it('detects points inside a polygon and validates the owning building', () => {
+    expect(pointInPolygon(territory, square)).toBe(true)
+    expect(validateTerritoryBoundary(territory, square)).toBeNull()
+  })
+  it('rejects a boundary that excludes its building or crosses itself', () => {
+    expect(validateTerritoryBoundary(territory, square.map(point => ({ x: point.x + 20, y: point.y })))).toMatch(/inside/)
+    expect(polygonSelfIntersects([{ x: 0, y: 0 }, { x: 10, y: 10 }, { x: 0, y: 10 }, { x: 10, y: 0 }])).toBe(true)
+  })
+  it('replaces only the matching territory boundary', () => {
+    const old = { territoryId: 'a', points: square, updatedAt: 'old' }
+    const next = { territoryId: 'a', points: square.slice(0, 3), updatedAt: 'new' }
+    expect(upsertTerritoryBoundary([old, { ...old, territoryId: 'b' }], next)).toEqual([
+      { ...old, territoryId: 'b' }, next,
+    ])
+  })
+})

@@ -80,6 +80,16 @@ export interface MapTower {
   createdAt: string;
   updatedAt: string;
 }
+export interface TerritoryBoundary {
+  territoryId: string;
+  points: { x: number; y: number }[];
+  updatedAt: string;
+}
+export interface StoredTerritoryBoundaryPlan {
+  id: "primary";
+  boundaries: TerritoryBoundary[];
+  updatedAt: string;
+}
 export type HiveLayout = "compact" | "cross" | "lanes" | "winged" | "rings";
 export interface HivePlan {
   id: "primary";
