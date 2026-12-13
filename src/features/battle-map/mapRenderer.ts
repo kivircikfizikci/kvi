@@ -12,6 +12,7 @@ interface RenderOptions {
   selectedId?: string | null
   pointer?: MapPoint | null
   exportMode?: boolean
+  territories?: TerritoryPoint[]
   territoryBoundaries?: TerritoryBoundary[]
   territoryEditor?: { territoryId: string; cells: MapPoint[]; cellSize: number; active: boolean }
   hive?: { bounds: Rect; chamber: MapPoint; preview?: HiveAreaChange; chamberPreview?: MapPoint; invalidChamber?: boolean; editing?: boolean; showPower?: boolean }
@@ -134,6 +135,7 @@ function drawFixedBuildingLabel(ctx:CanvasRenderingContext2D,point:MapPoint,name
     drawNameLabel(ctx,point,name,accent,zoom)
     return
   }
+  if(zoom<MIN_SPRITE_ZOOM&&!exportMode){drawLevelGemOnly(ctx,point,'7',zoom);return}
   if(zoom<.055)drawBandBadge(ctx,point,'7',name,accent,'#f4eee5',zoom)
   else drawPlaceLabel(ctx,point,'7',name,undefined,accent,'#f5f0e8',zoom)
 }
@@ -151,8 +153,8 @@ function fixedSpriteWidth(type:'capital'|'armory'|'turret',zoom:number){
   const maximum=type==='capital'?240:type==='armory'?140:56
   return Math.min(maximum,ICON_BADGE_HEIGHT*levelBadgeScale(zoom)*factor*iconZoomGrowth(zoom))
 }
-function drawTerritoryBoundary(ctx:CanvasRenderingContext2D,camera:Camera,w:number,h:number,boundary:TerritoryBoundary,selected:boolean,anchors:BoundaryAnchors){
-  const territory=TERRITORIES.find(item=>item.id===boundary.territoryId)
+function drawTerritoryBoundary(ctx:CanvasRenderingContext2D,camera:Camera,w:number,h:number,boundary:TerritoryBoundary,selected:boolean,anchors:BoundaryAnchors,territories:TerritoryPoint[]){
+  const territory=territories.find(item=>item.id===boundary.territoryId)
   if(!territory)return
   const color=boundary.owner?.color??'#9aa3ad'
   if(boundary.runs?.length&&boundary.cellSize){
@@ -495,6 +497,7 @@ function drawTerritoryCells(ctx:CanvasRenderingContext2D,camera:Camera,w:number,
 export function drawPlayerMarker(ctx:CanvasRenderingContext2D,x:number,y:number,color:string,scale:number,pawn:boolean){ctx.save();ctx.translate(x,y);ctx.shadowColor='rgba(0,0,0,.6)';ctx.shadowBlur=9;ctx.shadowOffsetY=4;ctx.fillStyle=color;ctx.strokeStyle='rgba(255,255,255,.85)';ctx.lineWidth=2;if(!pawn){const r=10*scale;ctx.beginPath();ctx.moveTo(0,r);ctx.bezierCurveTo(-r*.25,r*.35,-r,-r*.05,-r,-r*.72);ctx.bezierCurveTo(-r,-r*1.35,-r*.55,-r*1.78,0,-r*1.78);ctx.bezierCurveTo(r*.55,-r*1.78,r,-r*1.35,r,-r*.72);ctx.bezierCurveTo(r,-r*.05,r*.25,r*.35,0,r);ctx.closePath();ctx.fill();ctx.stroke();ctx.fillStyle='rgba(8,15,24,.55)';ctx.beginPath();ctx.arc(0,-r*.75,r*.3,0,Math.PI*2);ctx.fill()}else{const r=16*scale;ctx.beginPath();ctx.arc(0,-r*.72,r*.3,0,Math.PI*2);ctx.fill();ctx.stroke();ctx.beginPath();ctx.moveTo(-r*.28,-r*.34);ctx.bezierCurveTo(-r*.18,-r*.12,-r*.2,r*.08,-r*.48,r*.42);ctx.lineTo(r*.48,r*.42);ctx.bezierCurveTo(r*.2,r*.08,r*.18,-r*.12,r*.28,-r*.34);ctx.closePath();ctx.fill();ctx.stroke();ctx.beginPath();ctx.roundRect(-r*.62,r*.38,r*1.24,r*.28,r*.12);ctx.fill();ctx.stroke();ctx.beginPath();ctx.roundRect(-r*.78,r*.62,r*1.56,r*.3,r*.12);ctx.fill();ctx.stroke()}ctx.restore()}
 
 export function renderBattleMap(ctx:CanvasRenderingContext2D,w:number,h:number,camera:Camera,towers:RenderTower[],options:RenderOptions={}){
+  const territories=options.territories??TERRITORIES
   const offset = options.hive?.preview?.offset
   const visibleTowers = offset ? towers.map(t => ({ ...t, x: t.x + offset.x, y: t.y + offset.y })) : towers
   const chamber = options.hive?.chamberPreview ?? (options.hive && {
@@ -518,9 +521,9 @@ export function renderBattleMap(ctx:CanvasRenderingContext2D,w:number,h:number,c
     for(let y=startY;y<=maxY;y+=step){const a=project({x:minX-.5,y:y-.5},camera,w,h),b=project({x:maxX+.5,y:y-.5},camera,w,h);ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke()}
   }
   const boundaryAnchorsForMap=boundaryAnchors(options.territoryBoundaries??[])
-  for(const boundary of options.territoryBoundaries??[])drawTerritoryBoundary(ctx,camera,w,h,boundary,boundary.territoryId===options.territoryEditor?.territoryId,boundaryAnchorsForMap)
+  for(const boundary of options.territoryBoundaries??[])drawTerritoryBoundary(ctx,camera,w,h,boundary,boundary.territoryId===options.territoryEditor?.territoryId,boundaryAnchorsForMap,territories)
   if(options.territoryEditor?.active)drawTerritoryCells(ctx,camera,w,h,options.territoryEditor.cells,options.territoryEditor.cellSize,'#f1b968',true,true)
-  const visibleTerritories=options.hive?[]:TERRITORIES.filter(t=>t.x>=minX-7&&t.x<=maxX+7&&t.y>=minY-7&&t.y<=maxY+7)
+  const visibleTerritories=options.hive?[]:territories.filter(t=>t.x>=minX-7&&t.x<=maxX+7&&t.y>=minY-7&&t.y<=maxY+7)
   for(const territory of visibleTerritories){
     const p=project(territory,camera,w,h),boundary=options.territoryBoundaries?.find(item=>item.territoryId===territory.id)
     const width=territorySpriteWidth(territory,camera.zoom)

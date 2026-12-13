@@ -1,9 +1,9 @@
-import { Crosshair, Download, LocateFixed, Pencil, Save, Trash2, Undo2, Zap, ZoomIn, ZoomOut } from 'lucide-react'
+import { CalendarRange, Crosshair, Download, LocateFixed, Pencil, Save, Trash2, Undo2, Zap, ZoomIn, ZoomOut } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
-import { Button } from '../../components/ui'
+import { Button, NativeSelect } from '../../components/ui'
 import { db } from '../../db'
 import type { MapTower, StateAllianceRanking, TerritoryBoundary } from '../../types'
-import { clampCoordinate, exportCamera, project, TERRITORIES, TILE_HEIGHT, TILE_WIDTH, unproject, type Camera, type MapPoint, type Rect, type TerritoryPoint } from './mapGeometry'
+import { clampCoordinate, exportCamera, project, TILE_HEIGHT, TILE_WIDTH, unproject, type Camera, type MapPoint, type Rect, type TerritoryPoint } from './mapGeometry'
 import { prepareTerritoryBoundaryGeometry, renderBattleMap } from './mapRenderer'
 import { BlackGoldBattlefield } from './BlackGoldBattlefield'
 import { capturedPositionForMember, hivePlacementForMember, type HiveMemberIdentity } from './hiveFindMe'
@@ -12,7 +12,8 @@ import { useHivePlanner } from './useHivePlanner'
 import { HivePanel } from './HivePanel'
 import { adjustHiveArea, boundsBetween, chamberBounds, hiveAreaHandle, hiveSettingsError, type HiveAreaChange, type HiveAreaHandle } from './hiveLayout'
 import { boundaryCellForPoint, cellsToRuns, paintBoundaryCell, paintBoundaryCells, paintBoundaryPath, polygonToBoundaryCells, rectangleBoundaryCells, runsToCells, upsertTerritoryBoundary, validateTerritoryCells } from './territoryBoundaries'
-import { watchMapBuildingAssets } from './mapBuildingAssets'
+import { territoryDisplayName, watchMapBuildingAssets } from './mapBuildingAssets'
+import { ACTIVE_MAP_SEASON, MAP_SEASONS, mapSeason, mergeSeasonBoundaries } from './mapSeasons'
 import './battle-map.css'
 import './territory-map.css'
 import './hive-planner.css'
@@ -43,8 +44,8 @@ function fitHive(bounds: Rect, width: number, height: number): Camera {
   }
 }
 
-function GameMap({ hiveMode, canEdit, currentMember }: {
-  hiveMode: boolean; canEdit: boolean; currentMember?: HiveMemberIdentity
+function GameMap({ hiveMode, canEdit, currentMember, publicViewer = false }: {
+  hiveMode: boolean; canEdit: boolean; currentMember?: HiveMemberIdentity; publicViewer?: boolean
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const wrapRef = useRef<HTMLDivElement>(null)
@@ -63,6 +64,14 @@ function GameMap({ hiveMode, canEdit, currentMember }: {
   const [middlePan, setMiddlePan] = useState(false)
   const [showPower, setShowPower] = useState(false)
   const [showAllianceMembers, setShowAllianceMembers] = useState(true)
+  const [selectedSeasonId, setSelectedSeasonId] = useState(ACTIVE_MAP_SEASON.id)
+  const activeSeason = mapSeason(selectedSeasonId)
+  const territories = activeSeason.territories
+  const seasonLegend = useMemo(() => [1, 2, 3, 4, 5, 6].map(level => ({
+    level,
+    names: [...new Set(territories.filter(territory => territory.level === level)
+      .map(territoryDisplayName))].join(' / '),
+  })), [territories])
   const [size, setSize] = useState({ width: 0, height: 0 })
   const [camera, setCamera] = useState(defaultCamera)
   const pinch = useMapPinch(setCamera, size, zoomLimits)
@@ -74,7 +83,7 @@ function GameMap({ hiveMode, canEdit, currentMember }: {
   const [loaded, setLoaded] = useState(false)
   const [failed, setFailed] = useState(false)
   const [boundaries, setBoundaries] = useState<TerritoryBoundary[]>([])
-  const [boundaryTerritoryId, setBoundaryTerritoryId] = useState(TERRITORIES[0].id)
+  const [boundaryTerritoryId, setBoundaryTerritoryId] = useState(ACTIVE_MAP_SEASON.territories[0].id)
   const [boundaryMode, setBoundaryMode] = useState<'idle' | 'draw' | 'edit'>('idle')
   const [boundaryDraft, setBoundaryDraft] = useState<MapPoint[]>([])
   const [boundaryHistory, setBoundaryHistory] = useState<MapPoint[][]>([])
@@ -88,7 +97,7 @@ function GameMap({ hiveMode, canEdit, currentMember }: {
   const [boundaryEditingEnabled, setBoundaryEditingEnabled] = useState(false)
   const isKviBoundaryAdmin = canEdit &&
     (currentMember?.uid === KVI_BOUNDARY_ADMIN_UID || currentMember?.id === KVI_BOUNDARY_ADMIN_UID)
-  const boundaryTerritory = TERRITORIES.find(item => item.id === boundaryTerritoryId) ?? TERRITORIES[0]
+  const boundaryTerritory = territories.find(item => item.id === boundaryTerritoryId) ?? territories[0]
   const hiveTowers = useMemo(() => {
     const players = new Map(hive.roster.map(player => [player.id, player]))
     return hive.placements.map(placement => ({
@@ -158,11 +167,11 @@ function GameMap({ hiveMode, canEdit, currentMember }: {
         db.stateSnapshots.orderBy('capturedAt').reverse().filter(snapshot => Boolean(snapshot.allianceRanking.length)).first(),
       ])
       if (active) {
-        const loadedBoundaries = plan?.boundaries ?? []
+        const loadedBoundaries = mergeSeasonBoundaries(activeSeason, plan?.boundaries)
         setBoundaries(loadedBoundaries)
         setAllianceOptions(snapshot?.allianceRanking ?? [])
         if (!boundaryInitialized.current) {
-          const selectedBoundary = loadedBoundaries.find(item => item.territoryId === TERRITORIES[0].id)
+          const selectedBoundary = loadedBoundaries.find(item => item.territoryId === territories[0].id)
           const selectedAlliance = snapshot?.allianceRanking.find(item => item.uid === selectedBoundary?.owner?.allianceUid ||
             (item.tag === selectedBoundary?.owner?.tag && item.name === selectedBoundary?.owner?.name))
           setBoundaryOwnerId(selectedAlliance ? allianceKey(selectedAlliance) : 'neutral')
@@ -175,7 +184,7 @@ function GameMap({ hiveMode, canEdit, currentMember }: {
     refresh()
     window.addEventListener('planner-local-change', refresh)
     return () => { active = false; window.removeEventListener('planner-local-change', refresh) }
-  }, [])
+  }, [activeSeason, territories])
 
   useEffect(() => {
     const node = wrapRef.current
@@ -209,6 +218,7 @@ function GameMap({ hiveMode, canEdit, currentMember }: {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
     renderBattleMap(ctx, size.width, size.height, camera, visibleTowers, {
       selectedId: selected, pointer: !hiveMode && boundaryEditingEnabled && boundaryMode !== 'idle' ? pointer : undefined,
+      territories: !hiveMode ? territories : undefined,
       territoryBoundaries: !hiveMode ? boundaries : undefined,
       territoryEditor: !hiveMode && isKviBoundaryAdmin && boundaryEditingEnabled ? {
         territoryId: boundaryTerritoryId, cells: boundaryDraft, cellSize: boundaryCellSize, active: boundaryMode !== 'idle',
@@ -219,7 +229,7 @@ function GameMap({ hiveMode, canEdit, currentMember }: {
         editing: hive.mode === 'edit-area',
       } : undefined,
     })
-  }, [size, camera, visibleTowers, selected, hiveMode, bounds, chamber, preview, chamberPreview, hive.mode, hive.settings, showPower, boundaries, boundaryMode, boundaryDraft, boundaryCellSize, boundaryTerritoryId, pointer, isKviBoundaryAdmin, boundaryEditingEnabled, buildingAssetRevision])
+  }, [size, camera, visibleTowers, selected, hiveMode, bounds, chamber, preview, chamberPreview, hive.mode, hive.settings, showPower, boundaries, boundaryMode, boundaryDraft, boundaryCellSize, boundaryTerritoryId, pointer, isKviBoundaryAdmin, boundaryEditingEnabled, buildingAssetRevision, territories])
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -265,7 +275,7 @@ function GameMap({ hiveMode, canEdit, currentMember }: {
   function territoryAtPointer(event: PointerEvent<HTMLCanvasElement>) {
     const box = event.currentTarget.getBoundingClientRect()
     const sx = event.clientX - box.left, sy = event.clientY - box.top
-    return TERRITORIES.map(territory => ({ territory, point: project(territory, camera, size.width, size.height) }))
+    return territories.map(territory => ({ territory, point: project(territory, camera, size.width, size.height) }))
       .map(item => ({ ...item, distance: Math.hypot(item.point.x - sx, item.point.y - sy) }))
       .filter(item => item.distance <= 18).sort((a, b) => a.distance - b.distance)[0]?.territory
   }
@@ -582,9 +592,10 @@ function GameMap({ hiveMode, canEdit, currentMember }: {
     canvas.height = 1200
     const ctx = canvas.getContext('2d')
     if (!ctx) return
-    const view = hiveMode ? fitHive(bounds, canvas.width, canvas.height) : exportCamera(towers, canvas.width, canvas.height)
+    const view = hiveMode ? fitHive(bounds, canvas.width, canvas.height) : exportCamera(towers, canvas.width, canvas.height, territories)
     renderBattleMap(ctx, canvas.width, canvas.height, view, visibleTowers, {
       exportMode: true, territoryBoundaries: hiveMode ? undefined : boundaries,
+      territories: hiveMode ? undefined : territories,
       hive: hiveMode ? { bounds, chamber, showPower } : undefined,
     })
     canvas.toBlob(blob => {
@@ -602,15 +613,18 @@ function GameMap({ hiveMode, canEdit, currentMember }: {
     {hiveMode ? <HivePanel hive={hive} member={currentMember} findMessage={findMessage}
       onFindMe={findMyPosition} focus={focusPoint} /> :
     <aside className="map-sidebar">
-      <header><h2>Game Map</h2><span>Last captured alliance positions</span></header>
+      <header className="game-map-season-header">
+        <small>Season map archive</small>
+        <h2>Game Map · {activeSeason.label}</h2>
+        <span>{territories.length} territory regions · fixed coordinates and boundaries</span>
+      </header>
+      <div className="map-season-summary">
+        <CalendarRange />
+        <span><strong>{activeSeason.label}</strong><small>{activeSeason.active ? 'Active season' : 'Archived season'}</small></span>
+      </div>
       <div className="shield-zone-key"><i />Gray zone · Shields unavailable</div>
       <div className="territory-map-key">
-        <span><i className="level-1" />Level 1 · Village</span>
-        <span><i className="level-2" />Level 2 · Town</span>
-        <span><i className="level-3" />Level 3 · Chemical Plant</span>
-        <span><i className="level-4" />Level 4 · Energy Center</span>
-        <span><i className="level-5" />Level 5 · Military Base</span>
-        <span><i className="level-6" />Level 6 · Cities</span>
+        {seasonLegend.map(item => <span key={item.level}><i className={`level-${item.level}`} />Level {item.level} · {item.names}</span>)}
       </div>
       <div className="territory-ownership-key"><i />Region color shows the occupying alliance · gray means neutral</div>
       {canEdit && <section className="territory-boundary-editor">
@@ -654,7 +668,7 @@ function GameMap({ hiveMode, canEdit, currentMember }: {
           <div className="territory-cell-summary"><strong>{boundaryDraft.length}</strong><span>selected 1×1 coordinate cells</span></div>
         </>)}
       </section>}
-      <section className="tower-list">
+      {!publicViewer && <section className="tower-list">
         <h3>Alliance members <span>{towers.length}</span><button type="button" className="member-pin-toggle"
           aria-pressed={showAllianceMembers} onClick={() => setShowAllianceMembers(value => !value)}>
           {showAllianceMembers ? 'Pins on' : 'Pins off'}
@@ -671,7 +685,7 @@ function GameMap({ hiveMode, canEdit, currentMember }: {
         </button>)}
         {failed ? <div className="map-empty">Game positions could not be loaded.</div>
           : loaded && !towers.length && <div className="map-empty">Import an Alliance capture with map coordinates to place members.</div>}
-      </section>
+      </section>}
     </aside>}
     <section className="map-stage">
       <div className="map-toolbar">
@@ -688,6 +702,13 @@ function GameMap({ hiveMode, canEdit, currentMember }: {
           {boundaryEditingEnabled ? 'Finish boundary editing' : 'Edit territory boundaries'}
         </Button>}
         <Button onClick={exportPng}><Download />Export PNG</Button>
+        {!hiveMode && <label className="map-season-select" title="Map season">
+          <CalendarRange />
+          <NativeSelect aria-label="Map season" value={selectedSeasonId}
+            onChange={event => setSelectedSeasonId(event.target.value)}>
+            {MAP_SEASONS.map(season => <option key={season.id} value={season.id}>{season.label}</option>)}
+          </NativeSelect>
+        </label>}
       </div>
       <div ref={wrapRef} className="map-canvas-wrap">
         <canvas ref={canvasRef} aria-label={hiveMode ? 'Hive plan map' : 'Game map'}
@@ -706,17 +727,17 @@ function GameMap({ hiveMode, canEdit, currentMember }: {
   </main>
 }
 
-export function BattleMap({ canEdit = true, currentMember, locale }: {
-  canEdit?: boolean; currentMember?: HiveMemberIdentity; locale?: string
+export function BattleMap({ canEdit = true, currentMember, locale, publicViewer = false }: {
+  canEdit?: boolean; currentMember?: HiveMemberIdentity; locale?: string; publicViewer?: boolean
 }) {
   const [battlefield, setBattlefield] = useState<'game' | 'hive' | 'black-gold'>('game')
   return <div className="battle-map-page">
     <nav className="battlefield-switch" aria-label="Battlefield type">
       <button className={battlefield === 'game' ? 'active' : ''} onClick={() => setBattlefield('game')}>Game Map</button>
-      <button className={battlefield === 'hive' ? 'active' : ''} onClick={() => setBattlefield('hive')}>Hive Planner</button>
-      <button className={battlefield === 'black-gold' ? 'active' : ''} onClick={() => setBattlefield('black-gold')}>Black Gold Battlefield</button>
+      {!publicViewer && <button className={battlefield === 'hive' ? 'active' : ''} onClick={() => setBattlefield('hive')}>Hive Planner</button>}
+      {!publicViewer && <button className={battlefield === 'black-gold' ? 'active' : ''} onClick={() => setBattlefield('black-gold')}>Black Gold Battlefield</button>}
     </nav>
     {battlefield === 'black-gold' ? <BlackGoldBattlefield canEdit={canEdit} locale={locale} /> :
-      <GameMap key={battlefield} hiveMode={battlefield === 'hive'} canEdit={canEdit} currentMember={currentMember} />}
+      <GameMap key={battlefield} hiveMode={battlefield === 'hive'} canEdit={canEdit} currentMember={currentMember} publicViewer={publicViewer} />}
   </div>
 }

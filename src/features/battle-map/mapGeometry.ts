@@ -109,8 +109,8 @@ export function validateTowerPosition(x:number,y:number,towers:MapTower[],ignore
   return null
 }
 
-export function exportCamera(points:MapPoint[],width:number,height:number):Camera{
-  const all=[...FIXED_BUILDINGS,...TERRITORIES,...points]
+export function exportCamera(points:MapPoint[],width:number,height:number,territories:TerritoryPoint[]=TERRITORIES):Camera{
+  const all=[...FIXED_BUILDINGS,...territories,...points]
   const projected=all.map(p=>({u:p.x*TILE_WIDTH,v:-p.y*TILE_HEIGHT}))
   const minU=Math.min(...projected.map(p=>p.u)),maxU=Math.max(...projected.map(p=>p.u)),minV=Math.min(...projected.map(p=>p.v)),maxV=Math.max(...projected.map(p=>p.v))
   const zoom=Math.max(.008,Math.min(1,(width-180)/Math.max(1,maxU-minU),(height-180)/Math.max(1,maxV-minV)))

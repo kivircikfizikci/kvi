@@ -512,7 +512,7 @@ export default function App() {
   const signedIn = cloud.role !== "viewer",
     sessionLabel = signedIn
       ? `${canEdit && officerPlayer ? officerPlayer.name : cloud.label} · ${cloud.role.toUpperCase()}`
-      : "Visitor · State only";
+      : "Visitor · Public data";
   const loginUid = readAuth("kvi-cloud-user-uid") ?? "";
   const currentMember = signedIn
     ? players.find((player) => player.uid === loginUid || player.id === loginUid) ??
@@ -550,7 +550,7 @@ export default function App() {
           </button>
           <nav className="app-nav">
             {PLANNER_MODULES.filter(
-              (module) => cloud.role !== "viewer" || module.id === "state",
+              (module) => cloud.role !== "viewer" || module.id === "state" || module.id === "battle-map",
             ).map((module) => {
               const Icon = module.icon;
               return (
@@ -753,7 +753,7 @@ export default function App() {
             </DragOverlay>
           </>
         ) : activeModule === "battle-map" ? (
-          <BattleMap canEdit={canEdit} currentMember={currentMember} locale={siteLocale} />
+          <BattleMap canEdit={canEdit} currentMember={currentMember} locale={siteLocale} publicViewer={!signedIn} />
         ) : activeModule === "state" ? (
           <StateHub signedIn={signedIn} />
         ) : activeModule === "officer-notes" ? (
@@ -930,22 +930,22 @@ function AccessScreen({
         </Button>
         <Button
           variant="secondary"
-          disabled={!hasData || submitting}
+          disabled={submitting}
           onClick={onViewer}
         >
-          View State as visitor
+          View public data as visitor
         </Button>
         {!hasData && (
           <small>
-            State data has not been published yet. An R4 or R5 officer must
-            initialize the shared plan.
+            State data has not been published yet. The Season 1 Game Map is
+            still available.
           </small>
         )}
         <div className="access-security">
           <Shield />
           <span>
             Your User ID is used only to verify current alliance membership and
-            rank. External visitors can access State data only.
+            rank. External visitors can access State data and the Season 1 Game Map.
           </span>
         </div>
       </section>

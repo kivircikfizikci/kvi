@@ -1,6 +1,11 @@
 export const siteUpdates = [
   {
     date: "2026-12-13",
+    title: "Season 1 Game Map archive",
+    summary: "Season 1 now preserves all 86 territory names, coordinates, building images and measured boundaries. The season selector supports future map sets, and visitors can open the public Season 1 map without signing in.",
+  },
+  {
+    date: "2026-12-13",
     title: "Cleaner building labels on the Game Map",
     summary: "Armory and turret labels no longer carry a badge and share the same name tag design. The Capital is labelled as a level 7 site, and building artwork now fills a zoom-scaled icon box that follows the badge sizing.",
   },

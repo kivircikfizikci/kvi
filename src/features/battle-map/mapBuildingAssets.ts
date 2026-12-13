@@ -51,7 +51,8 @@ export function mapBuildingImage(key: MapBuildingAssetKey) {
   return image?.complete && image.naturalWidth > 0 ? image : undefined
 }
 
-export function territoryAssetKey(territory: TerritoryPoint): MapBuildingAssetKey {
+export function territoryAssetKey(territory: TerritoryPoint & { assetKey?: MapBuildingAssetKey }): MapBuildingAssetKey {
+  if (territory.assetKey) return territory.assetKey
   if (territory.level === 1) return 'village'
   if (territory.level === 2) return 'town'
   if (territory.level === 3) return 'chemical-plant'

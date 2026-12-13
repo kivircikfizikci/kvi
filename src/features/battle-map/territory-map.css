@@ -8,6 +8,22 @@
   font-size: .68rem;
 }
 
+.game-map-season-header small { display: block; margin-bottom: 5px; color: #e9a766; font-size: .62rem; font-weight: 850; letter-spacing: .08em; text-transform: uppercase; }
+.map-season-summary { display: flex; align-items: center; gap: 9px; padding: 10px 16px; border-bottom: 1px solid var(--line); background: #121925; }
+.map-season-summary > svg { width: 17px; color: #f1a764; }
+.map-season-summary span,.map-season-summary strong,.map-season-summary small { display: block; }
+.map-season-summary strong { color: #e9eef5; font-size: .73rem; }
+.map-season-summary small { margin-top: 2px; color: #7f8c9e; font-size: .62rem; }
+.map-season-select { display: flex; align-items: center; gap: 6px; min-width: 128px; height: 34px; padding: 0 7px; border: 1px solid #364253; border-radius: 6px; background: #17202c; color: #f0b77f; }
+.map-season-select > svg { width: 15px; flex: 0 0 auto; }
+.map-season-select .select { min-width: 88px; height: 30px; padding: 0 22px 0 2px; border: 0; color: #e6edf5; background-color: transparent; font-size: .7rem; font-weight: 800; }
+.map-season-select .select:focus { outline: 0; box-shadow: none; }
+
+@media (width <= 900px) {
+  .map-season-select { min-width: 112px; }
+  .map-season-select .select { min-width: 74px; }
+}
+
 .territory-map-key span {
   display: flex;
   align-items: center;
