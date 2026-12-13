@@ -121,32 +121,46 @@ function traceBoundaryLoops(edges:BoundaryEdge[]){
   }
   return loops
 }
-function pointLineDistance(point:MapPoint,a:MapPoint,b:MapPoint){
-  const dx=b.x-a.x,dy=b.y-a.y
-  if(!dx&&!dy)return Math.hypot(point.x-a.x,point.y-a.y)
-  const t=Math.max(0,Math.min(1,((point.x-a.x)*dx+(point.y-a.y)*dy)/(dx*dx+dy*dy)))
-  return Math.hypot(point.x-(a.x+t*dx),point.y-(a.y+t*dy))
-}
-function softenBoundaryLoop(points:MapPoint[],tolerance:number){
-  if(tolerance<=0||points.length<6)return points
-  let result=[...points],changed=true,passes=0
-  while(changed&&result.length>4&&passes++<8){
+export function coarsenBoundaryLoop(points:MapPoint[],grid:number,phase:number){
+  if(grid<=1)return points
+  const snap=(value:number)=>Math.round((value-phase)/grid)*grid+phase
+  const snapped=points.map(point=>({x:snap(point.x),y:snap(point.y)}))
+    .filter((point,index,list)=>index===0||pointKey(point)!==pointKey(list[index-1]))
+  if(snapped.length>1&&pointKey(snapped[0])===pointKey(snapped.at(-1)!))snapped.pop()
+  if(snapped.length<4)return points
+  let result=snapped,changed=true
+  while(changed&&result.length>4){
     changed=false
-    let removed=0
-    const next:MapPoint[]=[]
-    for(let index=0;index<result.length;index++){
-      const previous=result[(index-1+result.length)%result.length],point=result[index],following=result[(index+1)%result.length]
-      if(removed<result.length-4&&pointLineDistance(point,previous,following)<=tolerance){changed=true;removed++;continue}
-      next.push(point)
-    }
+    const next=result.filter((point,index,list)=>{
+      const previous=list[(index-1+list.length)%list.length],following=list[(index+1)%list.length]
+      const collinear=(previous.x===point.x&&point.x===following.x)||(previous.y===point.y&&point.y===following.y)
+      if(collinear){changed=true;return false}
+      return true
+    })
+    if(next.length<4)break
     result=next
   }
   return result
 }
-function cachedBoundaryRunLoops(runs:{y:number;x1:number;x2:number}[],cellSize:number,centered:boolean,tolerance:number){
+function roundedPolygonPath(ctx:CanvasRenderingContext2D,points:MapPoint[],radius:number){
+  if(radius<=0){polygon(ctx,points);return}
+  const toward=(from:MapPoint,to:MapPoint,distance:number)=>{
+    const length=Math.hypot(to.x-from.x,to.y-from.y),amount=length?Math.min(distance,length/2)/length:0
+    return{x:from.x+(to.x-from.x)*amount,y:from.y+(to.y-from.y)*amount}
+  }
+  ctx.beginPath()
+  points.forEach((point,index)=>{
+    const previous=points[(index-1+points.length)%points.length],following=points[(index+1)%points.length]
+    const before=toward(point,previous,radius),after=toward(point,following,radius)
+    if(index===0)ctx.moveTo(before.x,before.y);else ctx.lineTo(before.x,before.y)
+    ctx.quadraticCurveTo(point.x,point.y,after.x,after.y)
+  })
+  ctx.closePath()
+}
+function cachedBoundaryRunLoops(runs:{y:number;x1:number;x2:number}[],cellSize:number,centered:boolean,grid:number){
   let cache=runLoopCache.get(runs)
   if(!cache){cache=new Map();runLoopCache.set(runs,cache)}
-  const cacheKey=`${cellSize}:${centered?1:0}:${tolerance}`
+  const cacheKey=`${cellSize}:${centered?1:0}:${grid}`
   const existing=cache.get(cacheKey)
   if(existing)return existing
   const byY=new Map<number,{x1:number;x2:number}[]>()
@@ -158,7 +172,7 @@ function cachedBoundaryRunLoops(runs:{y:number;x1:number;x2:number}[],cellSize:n
     for(const segment of uncoveredRunSegments(run.x1,run.x2,byY.get(run.y-cellSize)??[],cellSize))edges.push([{x:segment.x1-offset,y:top},{x:segment.x2+cellSize-offset,y:top}])
     for(const segment of uncoveredRunSegments(run.x1,run.x2,byY.get(run.y+cellSize)??[],cellSize))edges.push([{x:segment.x1-offset,y:bottom},{x:segment.x2+cellSize-offset,y:bottom}])
   }
-  const loops=traceBoundaryLoops(edges).map(loop=>softenBoundaryLoop(loop,tolerance))
+  const loops=traceBoundaryLoops(edges).map(loop=>coarsenBoundaryLoop(loop,grid,centered?cellSize/2:0))
   cache.set(cacheKey,loops)
   return loops
 }
@@ -170,9 +184,13 @@ function drawTerritoryRuns(ctx:CanvasRenderingContext2D,camera:Camera,w:number,h
     const left=run.x1-offset,right=run.x2+cellSize-offset,top=run.y-offset,bottom=run.y+cellSize-offset
     polygon(ctx,[{x:left,y:top},{x:right,y:top},{x:right,y:bottom},{x:left,y:bottom}].map(point=>project(point,camera,w,h)));ctx.fill()
   }
-  ctx.strokeStyle=selected?'#ffd195':`${color}ee`;ctx.lineWidth=selected?2.8:Math.max(1.7,Math.min(2.6,camera.zoom*11));ctx.lineJoin='round';ctx.lineCap='round';ctx.shadowColor=selected?'rgba(255,209,149,.42)':`${color}77`;ctx.shadowBlur=selected?4:3
-  const tolerance=selected?0:camera.zoom<.08?1.35:camera.zoom<.18?.75:.3
-  for(const loop of cachedBoundaryRunLoops(runs,cellSize,centered,tolerance)){polygon(ctx,loop.map(point=>project(point,camera,w,h)));ctx.stroke()}
+  const grid=selected||camera.zoom>=.18?1:camera.zoom>=.09?2:camera.zoom>=.045?3:5
+  const radius=selected||camera.zoom>=.18?0:camera.zoom>=.09?2.25:3.5
+  for(const loop of cachedBoundaryRunLoops(runs,cellSize,centered,grid)){
+    roundedPolygonPath(ctx,loop.map(point=>project(point,camera,w,h)),radius)
+    if(!selected){ctx.strokeStyle=color;ctx.globalAlpha=.34;ctx.lineWidth=camera.zoom>=.09?4:5.5;ctx.shadowColor=color;ctx.shadowBlur=8;ctx.stroke();ctx.globalAlpha=1}
+    ctx.strokeStyle=selected?'#ffd195':`${color}f2`;ctx.lineWidth=selected?2.8:camera.zoom>=.18?1.5:2.1;ctx.shadowColor=selected?'rgba(255,209,149,.42)':`${color}88`;ctx.shadowBlur=selected?4:2;ctx.stroke()
+  }
   ctx.restore()
 }
 
