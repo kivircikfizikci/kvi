@@ -21,15 +21,51 @@ function area(ctx:CanvasRenderingContext2D,camera:Camera,w:number,h:number,minX:
 export function drawMapLabel(ctx:CanvasRenderingContext2D,x:number,y:number,title:string,subtitle:string,accent:string){ctx.save();ctx.font='700 13px Inter, system-ui, sans-serif';const width=Math.max(ctx.measureText(title).width,ctx.measureText(subtitle).width)+22;const left=x-width/2,top=y;ctx.fillStyle='rgba(8,12,18,.9)';ctx.strokeStyle=accent;ctx.lineWidth=1;ctx.beginPath();ctx.roundRect(left,top,width,40,6);ctx.fill();ctx.stroke();ctx.textAlign='center';ctx.fillStyle='#f3f6fb';ctx.fillText(title,x,top+16);ctx.font='11px Inter, system-ui, sans-serif';ctx.fillStyle='#9daabc';ctx.fillText(subtitle,x,top+31);ctx.restore()}
 function singleLabel(ctx:CanvasRenderingContext2D,x:number,y:number,title:string,accent:string){ctx.save();ctx.font='700 12px Inter, system-ui, sans-serif';const width=ctx.measureText(title).width+18;ctx.fillStyle='rgba(8,12,18,.88)';ctx.strokeStyle=accent;ctx.lineWidth=1;ctx.beginPath();ctx.roundRect(x-width/2,y-12,width,24,6);ctx.fill();ctx.stroke();ctx.textAlign='center';ctx.fillStyle='#f3f6fb';ctx.fillText(title,x,y+4);ctx.restore()}
 function marker(ctx:CanvasRenderingContext2D,x:number,y:number,type:'capital'|'turret'|'armory'|'tower',color:string,scale:number){ctx.save();ctx.translate(x,y);ctx.shadowColor='rgba(0,0,0,.55)';ctx.shadowBlur=10;ctx.shadowOffsetY=5;const r=(type==='capital'?28:type==='armory'?19:type==='turret'?16:18)*scale;ctx.fillStyle=color;ctx.strokeStyle=type==='capital'?'#ffe8a0':'rgba(255,255,255,.75)';ctx.lineWidth=2;if(type==='capital'){ctx.beginPath();for(let i=0;i<6;i++){const a=Math.PI/3*i-Math.PI/2;const px=Math.cos(a)*r,py=Math.sin(a)*r;i?ctx.lineTo(px,py):ctx.moveTo(px,py)}ctx.closePath();ctx.fill();ctx.stroke();ctx.fillStyle='#161b22';ctx.fillRect(-r*.45,-r*.2,r*.9,r*.72);ctx.fillStyle='#ffd76d';ctx.fillRect(-r*.12,-r*.72,r*.24,r*.52)}else if(type==='armory'){ctx.beginPath();ctx.rect(-r*.72,-r*.55,r*1.44,r*1.1);ctx.fill();ctx.stroke();ctx.fillRect(-r*.42,-r*.92,r*.25,r*.38);ctx.fillRect(r*.17,-r*.92,r*.25,r*.38);ctx.fillStyle='rgba(8,15,24,.5)';ctx.fillRect(-r*.17,-r*.18,r*.34,r*.73)}else if(type==='turret'){ctx.beginPath();ctx.arc(0,0,r,0,Math.PI*2);ctx.fill();ctx.stroke();ctx.fillStyle='#18202a';ctx.fillRect(-r*.18,-r*.9,r*.36,r*1.8);ctx.fillRect(-r*.9,-r*.18,r*1.8,r*.36)}else{ctx.beginPath();ctx.moveTo(0,-r);ctx.lineTo(r*.82,r*.72);ctx.lineTo(-r*.82,r*.72);ctx.closePath();ctx.fill();ctx.stroke();ctx.fillStyle='rgba(255,255,255,.8)';ctx.beginPath();ctx.arc(0,r*.05,r*.2,0,Math.PI*2);ctx.fill()}ctx.restore()}
-function drawBuildingSprite(ctx:CanvasRenderingContext2D,point:MapPoint,key:MapBuildingAssetKey,width:number,tintColor?:string,neutral=false){
+function drawBuildingSprite(ctx:CanvasRenderingContext2D,point:MapPoint,key:MapBuildingAssetKey,width:number,neutral=false){
   const image=mapBuildingImage(key)
   if(!image)return false
   const height=width*(image.naturalHeight/image.naturalWidth),left=point.x-width/2,top=point.y-height*.66
   ctx.save();ctx.shadowColor='rgba(0,0,0,.5)';ctx.shadowBlur=Math.max(3,width*.08);ctx.shadowOffsetY=Math.max(2,width*.05)
   if(neutral)ctx.filter='grayscale(.72) saturate(.6)'
   ctx.drawImage(image,left,top,width,height)
-  if(tintColor){ctx.globalCompositeOperation='source-atop';ctx.globalAlpha=.2;ctx.fillStyle=tintColor;ctx.fillRect(left,top,width,height)}
   ctx.restore();return true
+}
+function drawLevelGem(ctx:CanvasRenderingContext2D,left:number,top:number,size:number,text:string,fontSize?:number){
+  const scale=size/18
+  ctx.save();ctx.shadowColor='rgba(0,0,0,.55)';ctx.shadowBlur=3*scale;ctx.shadowOffsetY=1.5*scale
+  ctx.fillStyle='#efa23d';ctx.strokeStyle='#ffe2a2';ctx.lineWidth=Math.max(1,1.2*scale);ctx.beginPath()
+  ctx.moveTo(left+size/2,top);ctx.lineTo(left+size,top+3*scale);ctx.lineTo(left+size-2*scale,top+size-3*scale);ctx.lineTo(left+size/2,top+size+2*scale);ctx.lineTo(left+2*scale,top+size-3*scale);ctx.lineTo(left,top+3*scale);ctx.closePath();ctx.fill();ctx.stroke()
+  ctx.fillStyle='#fff8e8';ctx.textAlign='center';ctx.textBaseline='middle';ctx.font=`900 ${fontSize??Math.max(8,10*scale)}px Inter, system-ui`;ctx.fillText(text,left+size/2,top+size/2)
+  ctx.restore()
+}
+function levelBadgeScale(zoom:number){return Math.max(.9,Math.min(1.2,zoom/.025))}
+function drawLevelBadgeOnly(ctx:CanvasRenderingContext2D,point:MapPoint,territory:TerritoryPoint,zoom:number){
+  const size=18*levelBadgeScale(zoom)
+  drawLevelGem(ctx,point.x-size/2,point.y-size/2,size,String(territory.level))
+}
+function drawBandBadge(ctx:CanvasRenderingContext2D,point:MapPoint,badgeText:string,label:string,accent:string,titleColor:string,zoom:number){
+  const scale=levelBadgeScale(zoom),badge=18*scale,height=18*scale,fontSize=Math.max(7,9*scale)
+  ctx.save();ctx.font=`800 ${fontSize}px Inter, system-ui, sans-serif`
+  const labelWidth=Math.max(28,Math.min(112*scale,ctx.measureText(label).width+12*scale)),left=point.x-(badge+labelWidth)/2,top=point.y-height/2
+  ctx.shadowColor='rgba(0,0,0,.55)';ctx.shadowBlur=3*scale;ctx.shadowOffsetY=1.5*scale
+  drawLevelGem(ctx,left,top,badge,badgeText,Math.max(8,10*scale))
+  const boxLeft=left+badge-1;ctx.fillStyle='rgba(45,32,20,.91)';ctx.strokeStyle=accent;ctx.lineWidth=1;ctx.beginPath();ctx.roundRect(boxLeft,top+1*scale,labelWidth,height-1*scale,3*scale);ctx.fill();ctx.stroke()
+  ctx.fillStyle=titleColor;ctx.textAlign='left';ctx.textBaseline='middle';ctx.font=`800 ${fontSize}px Inter, system-ui, sans-serif`;ctx.fillText(label,boxLeft+6*scale,top+height*.67,labelWidth-10*scale)
+  ctx.restore()
+}
+function drawPlaceLabel(ctx:CanvasRenderingContext2D,point:MapPoint,badgeText:string,title:string,subtitle:string|undefined,accent:string,titleColor:string,zoom:number){
+  const compact=zoom<.13,scale=Math.max(.78,Math.min(1.4,zoom/.11)),primaryFont=(compact?10:11)*scale,secondaryFont=9*scale
+  ctx.save();ctx.font=`800 ${primaryFont}px Inter, system-ui, sans-serif`
+  const titleWidth=ctx.measureText(title).width
+  const subWidth=!compact&&subtitle?(ctx.font=`700 ${secondaryFont}px Inter, system-ui, sans-serif`,ctx.measureText(subtitle).width):0
+  const labelWidth=Math.max(42*scale,Math.min(190*scale,Math.max(titleWidth,subWidth)+18*scale)),height=(!compact&&subtitle?34:24)*scale
+  const badge=height+2,left=point.x-(labelWidth+badge)/2,top=point.y+8
+  ctx.shadowColor='rgba(0,0,0,.55)';ctx.shadowBlur=5;ctx.shadowOffsetY=2
+  drawLevelGem(ctx,left,top,badge,badgeText,(compact?11:13)*scale)
+  const boxLeft=left+badge-2;ctx.fillStyle='rgba(42,31,20,.92)';ctx.strokeStyle=accent;ctx.lineWidth=1;ctx.beginPath();ctx.roundRect(boxLeft,top+1,labelWidth,height,4);ctx.fill();ctx.stroke()
+  ctx.textAlign='left';ctx.fillStyle=titleColor;ctx.font=`800 ${primaryFont}px Inter, system-ui, sans-serif`;ctx.fillText(title,boxLeft+9*scale,top+(compact||!subtitle?16:14)*scale,labelWidth-14*scale)
+  if(!compact&&subtitle){ctx.fillStyle='#d9dee7';ctx.font=`700 ${secondaryFont}px Inter, system-ui, sans-serif`;ctx.fillText(subtitle,boxLeft+9*scale,top+28*scale,labelWidth-14*scale)}
+  ctx.restore()
 }
 function territoryMarker(ctx:CanvasRenderingContext2D,point:MapPoint,territory:TerritoryPoint,zoom:number,ownerColor?:string){
   const color=ownerColor??'#929aa4',radius=Math.max(4,Math.min(10,zoom*80))
@@ -40,43 +76,32 @@ function territoryMarker(ctx:CanvasRenderingContext2D,point:MapPoint,territory:T
   ctx.fill();ctx.stroke();ctx.fillStyle='#10151e';ctx.textAlign='center';ctx.textBaseline='middle';ctx.font=`800 ${Math.max(7,radius)}px Inter, system-ui`;ctx.fillText(String(territory.level),0,.5);ctx.restore()
 }
 function drawCompactTerritoryBadge(ctx:CanvasRenderingContext2D,point:MapPoint,territory:TerritoryPoint,boundary:TerritoryBoundary|undefined,zoom:number){
-  const scale=Math.max(.68,Math.min(1.2,zoom/.02)),badge=18*scale,height=18*scale
   const owner=boundary?.owner,prefix=owner?.tag?`[${owner.tag}] `:'',label=owner?`${prefix}${owner.name}`:territoryDisplayName(territory)
-  const fontSize=Math.max(7,9*scale)
-  ctx.save();ctx.font=`800 ${fontSize}px Inter, system-ui, sans-serif`
-  const labelWidth=Math.max(28,Math.min(112*scale,ctx.measureText(label).width+12*scale)),left=point.x-(badge+labelWidth)/2,top=point.y-height/2
-  ctx.shadowColor='rgba(0,0,0,.55)';ctx.shadowBlur=3*scale;ctx.shadowOffsetY=1.5*scale
-  ctx.fillStyle='#efa23d';ctx.strokeStyle='#ffe2a2';ctx.lineWidth=Math.max(1,1.2*scale);ctx.beginPath();ctx.moveTo(left+badge/2,top);ctx.lineTo(left+badge,top+3*scale);ctx.lineTo(left+badge-2*scale,top+height-3*scale);ctx.lineTo(left+badge/2,top+height+2*scale);ctx.lineTo(left+2*scale,top+height-3*scale);ctx.lineTo(left,top+3*scale);ctx.closePath();ctx.fill();ctx.stroke()
-  ctx.fillStyle='#fff8e8';ctx.textAlign='center';ctx.textBaseline='middle';ctx.font=`900 ${Math.max(8,10*scale)}px Inter, system-ui`;ctx.fillText(String(territory.level),left+badge/2,top+height/2)
-  const boxLeft=left+badge-1;ctx.fillStyle='rgba(45,32,20,.91)';ctx.strokeStyle=owner?.color??'#9c744c';ctx.lineWidth=1;ctx.beginPath();ctx.roundRect(boxLeft,top+1*scale,labelWidth,height-1*scale,3*scale);ctx.fill();ctx.stroke()
-  ctx.fillStyle=owner?'#ff8b76':'#f4eee5';ctx.textAlign='left';ctx.font=`800 ${fontSize}px Inter, system-ui, sans-serif`;ctx.fillText(label,boxLeft+6*scale,top+height*.67,labelWidth-10*scale)
-  ctx.restore()
+  drawBandBadge(ctx,point,String(territory.level),label,owner?.color??'#9c744c',owner?'#ff8b76':'#f4eee5',zoom)
 }
 function drawTerritoryLabel(ctx:CanvasRenderingContext2D,point:MapPoint,territory:TerritoryPoint,boundary:TerritoryBoundary|undefined,zoom:number){
-  const city=territoryDisplayName(territory),owner=boundary?.owner
-  const ownerPrefix=owner?.tag?`[${owner.tag}] `:'',accent=owner?.color??'#d7983f',detail=owner?`${ownerPrefix}${owner.name}`:city
-  const compact=zoom<.13,scale=Math.max(.78,Math.min(1.4,zoom/.11)),primaryFont=(compact?10:11)*scale,secondaryFont=9*scale
-  ctx.save();ctx.font=`800 ${primaryFont}px Inter, system-ui, sans-serif`
-  const cityWidth=ctx.measureText(compact&&owner?`${ownerPrefix}${city}`:detail).width
-  const subWidth=!compact&&owner?(ctx.font=`700 ${secondaryFont}px Inter, system-ui, sans-serif`,ctx.measureText(city).width):0
-  const labelWidth=Math.max(42*scale,Math.min(190*scale,Math.max(cityWidth,subWidth)+18*scale)),height=(!compact&&owner?34:24)*scale
-  const badge=height+2,left=point.x-(labelWidth+badge)/2,top=point.y+8
-  ctx.shadowColor='rgba(0,0,0,.55)';ctx.shadowBlur=5;ctx.shadowOffsetY=2
-  ctx.fillStyle='#f2a33c';ctx.strokeStyle='#ffe0a0';ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(left+badge/2,top);ctx.lineTo(left+badge,top+5);ctx.lineTo(left+badge-3,top+height-4);ctx.lineTo(left+badge/2,top+height+2);ctx.lineTo(left+3,top+height-4);ctx.lineTo(left,top+5);ctx.closePath();ctx.fill();ctx.stroke()
-  ctx.fillStyle='#fff7e4';ctx.textAlign='center';ctx.textBaseline='middle';ctx.font=`900 ${(compact?11:13)*scale}px Inter, system-ui`;ctx.fillText(String(territory.level),left+badge/2,top+height/2)
-  const boxLeft=left+badge-2;ctx.fillStyle='rgba(42,31,20,.92)';ctx.strokeStyle=accent;ctx.lineWidth=1;ctx.beginPath();ctx.roundRect(boxLeft,top+1,labelWidth,height,4);ctx.fill();ctx.stroke()
-  ctx.textAlign='left';ctx.fillStyle=owner?'#ff765e':'#f5f0e8';ctx.font=`800 ${primaryFont}px Inter, system-ui, sans-serif`;ctx.fillText(compact&&owner?`${ownerPrefix}${city}`:detail,boxLeft+9*scale,top+(compact||!owner?16:14)*scale,labelWidth-14*scale)
-  if(!compact&&owner){ctx.fillStyle='#d9dee7';ctx.font=`700 ${secondaryFont}px Inter, system-ui, sans-serif`;ctx.fillText(city,boxLeft+9*scale,top+28*scale,labelWidth-14*scale)}
-  ctx.restore()
+  const city=territoryDisplayName(territory),owner=boundary?.owner,compact=zoom<.13
+  const ownerPrefix=owner?.tag?`[${owner.tag}] `:''
+  const title=owner?(compact?`${ownerPrefix}${city}`:`${ownerPrefix}${owner.name}`):city
+  const subtitle=owner&&!compact?city:undefined
+  drawPlaceLabel(ctx,point,String(territory.level),title,subtitle,owner?.color??'#d7983f',owner?'#ff765e':'#f5f0e8',zoom)
 }
+function drawFixedBuildingLabel(ctx:CanvasRenderingContext2D,point:MapPoint,name:string,type:'capital'|'armory',accent:string,zoom:number,force=false){
+  if(zoom<MIN_SPRITE_ZOOM&&!force)return
+  const badge=type==='capital'?'★':'A'
+  if(zoom<.055)drawBandBadge(ctx,point,badge,name,accent,'#f4eee5',zoom)
+  else drawPlaceLabel(ctx,point,badge,name,undefined,accent,'#f5f0e8',zoom)
+}
+const MIN_SPRITE_ZOOM=.025
+const MIN_SPRITE_SCALE_ZOOM=.05
 function territorySpriteWidth(territory:TerritoryPoint,zoom:number){
   const footprint=[0,7,8,9,10,11,13][territory.level]
-  return Math.max(18,Math.min(180,footprint*TILE_WIDTH*zoom))
+  return Math.min(180,footprint*TILE_WIDTH*Math.max(zoom,MIN_SPRITE_SCALE_ZOOM))
 }
 function fixedSpriteWidth(type:'capital'|'armory'|'turret',zoom:number){
   const footprint=type==='capital'?15:type==='armory'?9:3
   const maximum=type==='capital'?210:type==='armory'?145:62
-  return Math.max(type==='turret'?18:26,Math.min(maximum,footprint*TILE_WIDTH*zoom))
+  return Math.min(maximum,footprint*TILE_WIDTH*Math.max(zoom,MIN_SPRITE_SCALE_ZOOM))
 }
 function drawTerritoryBoundary(ctx:CanvasRenderingContext2D,camera:Camera,w:number,h:number,boundary:TerritoryBoundary,selected:boolean,anchors:BoundaryAnchors){
   const territory=TERRITORIES.find(item=>item.id===boundary.territoryId)
@@ -449,7 +474,7 @@ export function renderBattleMap(ctx:CanvasRenderingContext2D,w:number,h:number,c
   for(const territory of visibleTerritories){
     const p=project(territory,camera,w,h),boundary=options.territoryBoundaries?.find(item=>item.territoryId===territory.id)
     const width=territorySpriteWidth(territory,camera.zoom)
-    if(camera.zoom>=.028&&!drawBuildingSprite(ctx,p,territoryAssetKey(territory),width,boundary?.owner?.color,!boundary?.owner))territoryMarker(ctx,p,territory,camera.zoom,boundary?.owner?.color)
+    if(camera.zoom>=MIN_SPRITE_ZOOM&&!drawBuildingSprite(ctx,p,territoryAssetKey(territory),width,!boundary?.owner))territoryMarker(ctx,p,territory,camera.zoom,boundary?.owner?.color)
   }
   if (options.hive && chamber) {
     const { bounds, preview, editing } = options.hive
@@ -470,8 +495,8 @@ export function renderBattleMap(ctx:CanvasRenderingContext2D,w:number,h:number,c
   for(const b of fixed){
     const footprint=b.type==='turret'?fixedBuildingFootprint(b):null,point=footprint?{x:(footprint.minX+footprint.maxX)/2,y:(footprint.minY+footprint.maxY)/2}:b,p=project(point,camera,w,h)
     const color=b.type==='capital'?'#d9a52e':b.type==='turret'?'#b76b2d':'#5e7f99',width=fixedSpriteWidth(b.type,camera.zoom)
-    if(!drawBuildingSprite(ctx,p,b.type,width))marker(ctx,p.x,p.y,b.type,color,scale)
-    if(b.type!=='turret'&&(camera.zoom>=.045||options.exportMode))drawMapLabel(ctx,p.x,p.y+width*.3,b.name,`X:${b.x}  Y:${b.y}`,color)
+    if(camera.zoom>=MIN_SPRITE_ZOOM&&!drawBuildingSprite(ctx,p,b.type,width))marker(ctx,p.x,p.y,b.type,color,scale)
+    if(b.type!=='turret')drawFixedBuildingLabel(ctx,{x:p.x,y:p.y+width*.34},b.name,b.type,color,camera.zoom,Boolean(options.exportMode))
   }
   const sortedTowers=[...visibleTowers].sort((a,b)=>b.y-a.y||a.x-b.x),showPlayerDetails=camera.zoom>=.12||Boolean(options.exportMode)
   const showHiveLabels = Boolean(options.hive && camera.zoom >= .38)
@@ -500,7 +525,8 @@ export function renderBattleMap(ctx:CanvasRenderingContext2D,w:number,h:number,c
   if(options.pointer&&camera.zoom>=.2){const p={x:clampCoordinate(options.pointer.x),y:clampCoordinate(options.pointer.y)},s=project(p,camera,w,h),rx=(TILE_WIDTH/2)*camera.zoom,ry=(TILE_HEIGHT/2)*camera.zoom;ctx.strokeStyle='#f5a55a';ctx.lineWidth=2;ctx.strokeRect(s.x-rx,s.y-ry,rx*2,ry*2);ctx.fillStyle='#f6c48e';ctx.font='12px Inter, system-ui';ctx.fillText(`X:${p.x} Y:${p.y}`,s.x+10,s.y-10)}
   ctx.fillStyle='rgba(7,10,15,.78)';ctx.fillRect(12,h-38,255,26);ctx.fillStyle='#c5cfdd';ctx.font='12px Inter, system-ui';ctx.fillText(`Center X:${Math.round(camera.x)} Y:${Math.round(camera.y)}  ·  ${Math.round(camera.zoom*100)}%`,22,h-21)
   if(camera.zoom>=.045||options.exportMode)for(const turret of TURRETS){const footprint=fixedBuildingFootprint(turret),p=project({x:(footprint.minX+footprint.maxX)/2,y:(footprint.minY+footprint.maxY)/2},camera,w,h);singleLabel(ctx,p.x,p.y,turret.name,'#b76b2d')}
-  if(camera.zoom<.055)for(const territory of visibleTerritories){const p=project(territory,camera,w,h),boundary=options.territoryBoundaries?.find(item=>item.territoryId===territory.id);drawCompactTerritoryBadge(ctx,p,territory,boundary,camera.zoom)}
+  if(camera.zoom<MIN_SPRITE_ZOOM)for(const territory of visibleTerritories){const p=project(territory,camera,w,h);drawLevelBadgeOnly(ctx,p,territory,camera.zoom)}
+  else if(camera.zoom<.055)for(const territory of visibleTerritories){const p=project(territory,camera,w,h),boundary=options.territoryBoundaries?.find(item=>item.territoryId===territory.id);drawCompactTerritoryBadge(ctx,p,territory,boundary,camera.zoom)}
   else for(const territory of visibleTerritories){const p=project(territory,camera,w,h),boundary=options.territoryBoundaries?.find(item=>item.territoryId===territory.id),width=territorySpriteWidth(territory,camera.zoom);drawTerritoryLabel(ctx,{x:p.x,y:p.y+width*.28},territory,boundary,camera.zoom)}
   for (const t of sortedTowers) {
     if (options.hive ? !showHiveLabels && t.id !== options.selectedId : !showPlayerDetails) continue

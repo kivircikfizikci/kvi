@@ -1,6 +1,11 @@
 export const siteUpdates = [
   {
     date: "2026-12-13",
+    title: "Map labels and icons that scale with zoom",
+    summary: "Below 2.5% zoom territories show only their level badge, drawn with the same badge design as higher zoom levels. Territory and building icons now scale with zoom like labels, and the Capital uses the same compact label style without coordinates.",
+  },
+  {
+    date: "2026-12-13",
     title: "Smoother territory borders at low zoom",
     summary: "Below 10% zoom, territory borders are resampled every four map units and drawn with three-point curves, so curved and stepped edges stay smooth. Junctions and map edges stay fixed, and shared borders are drawn identically on both sides.",
   },
