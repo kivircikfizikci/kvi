@@ -12,6 +12,7 @@ import { useHivePlanner } from './useHivePlanner'
 import { HivePanel } from './HivePanel'
 import { adjustHiveArea, boundsBetween, chamberBounds, hiveAreaHandle, hiveSettingsError, type HiveAreaChange, type HiveAreaHandle } from './hiveLayout'
 import { boundaryCellForPoint, cellsToRuns, paintBoundaryCell, paintBoundaryCells, paintBoundaryPath, polygonToBoundaryCells, rectangleBoundaryCells, runsToCells, upsertTerritoryBoundary, validateTerritoryCells } from './territoryBoundaries'
+import { watchMapBuildingAssets } from './mapBuildingAssets'
 import './battle-map.css'
 import './territory-map.css'
 import './hive-planner.css'
@@ -80,6 +81,7 @@ function GameMap({ hiveMode, canEdit, currentMember }: {
   const [boundaryOwnerId, setBoundaryOwnerId] = useState('neutral')
   const [boundaryColor, setBoundaryColor] = useState('#38bdf8')
   const [allianceOptions, setAllianceOptions] = useState<StateAllianceRanking[]>([])
+  const [buildingAssetRevision, setBuildingAssetRevision] = useState(0)
   const [boundaryEditingEnabled, setBoundaryEditingEnabled] = useState(false)
   const isKviBoundaryAdmin = canEdit &&
     (currentMember?.uid === KVI_BOUNDARY_ADMIN_UID || currentMember?.id === KVI_BOUNDARY_ADMIN_UID)
@@ -99,6 +101,8 @@ function GameMap({ hiveMode, canEdit, currentMember }: {
   const selected = hiveMode ? hive.selectedId : selectedId
   const { bounds, chamber } = hive.settings
   const hasSavedBoundary = boundaries.some(item => item.territoryId === boundaryTerritoryId)
+
+  useEffect(() => watchMapBuildingAssets(() => setBuildingAssetRevision(value => value + 1)), [])
 
   useEffect(() => {
     let active = true
@@ -206,7 +210,7 @@ function GameMap({ hiveMode, canEdit, currentMember }: {
         editing: hive.mode === 'edit-area',
       } : undefined,
     })
-  }, [size, camera, visibleTowers, selected, hiveMode, bounds, chamber, preview, chamberPreview, hive.mode, hive.settings, showPower, boundaries, boundaryMode, boundaryDraft, boundaryCellSize, boundaryTerritoryId, pointer, isKviBoundaryAdmin, boundaryEditingEnabled])
+  }, [size, camera, visibleTowers, selected, hiveMode, bounds, chamber, preview, chamberPreview, hive.mode, hive.settings, showPower, boundaries, boundaryMode, boundaryDraft, boundaryCellSize, boundaryTerritoryId, pointer, isKviBoundaryAdmin, boundaryEditingEnabled, buildingAssetRevision])
 
   useEffect(() => {
     const canvas = canvasRef.current
