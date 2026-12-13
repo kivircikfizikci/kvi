@@ -322,14 +322,12 @@ export function StateHub({ signedIn = false }: { signedIn?: boolean }) {
         <div>
           <p className="eyebrow">State intelligence</p>
           <h2>State rankings</h2>
-          <p>Power snapshots from Dark War, compared by permanent UID.</p>
         </div>
         {latest && (
           <div>
             <strong>{new Date(latest.capturedAt).toLocaleString()}</strong>
             <small>
-              {rankingSnapshots.length} saved update
-              {rankingSnapshots.length === 1 ? "" : "s"}
+              {`${rankingSnapshots.length} saved update${rankingSnapshots.length === 1 ? "" : "s"}`}
             </small>
           </div>
         )}

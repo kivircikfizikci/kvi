@@ -13,6 +13,11 @@ describe('site translations', () => {
     expect(translateSiteText('Updated 06.12.2026 22:10', 'tr')).toBe('Güncellendi: 06.12.2026 22:10')
     expect(translateSiteText('Alliance', 'en')).toBe('Alliance')
     expect(translateSiteText('Future untranslated copy', 'tr')).toBe('Future untranslated copy')
+    expect(translateSiteText('1 saved update', 'tr')).toBe('1 kayıtlı güncelleme')
+    expect(translateSiteText('24 saved updates', 'tr')).toBe('24 kayıtlı güncelleme')
+    expect(translateSiteText('Visitor login', 'tr')).toBe('Ziyaretçi Girişi')
+    expect(translateSiteText('Your User ID is used only to verify current alliance membership and rank. External visitors can access read-only data only.', 'tr'))
+      .toBe('Kullanıcı ID’n yalnızca mevcut ittifak üyeliğini ve rütbeni doğrulamak için kullanılır. Harici ziyaretçiler yalnızca salt verilere erişebilir.')
   })
 
   it('translates map controls and BGB assignments while preserving building names', () => {

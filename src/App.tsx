@@ -933,7 +933,7 @@ function AccessScreen({
           disabled={submitting}
           onClick={onViewer}
         >
-          View public data as visitor
+          Visitor login
         </Button>
         {!hasData && (
           <small>
@@ -945,7 +945,7 @@ function AccessScreen({
           <Shield />
           <span>
             Your User ID is used only to verify current alliance membership and
-            rank. External visitors can access State data and the Season 1 Game Map.
+            rank. External visitors can access read-only data only.
           </span>
         </div>
       </section>
