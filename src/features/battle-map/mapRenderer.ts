@@ -63,9 +63,17 @@ function drawLevelGem(ctx:CanvasRenderingContext2D,left:number,top:number,size:n
   ctx.restore()
 }
 function levelBadgeScale(zoom:number){return Math.max(.9,Math.min(1.2,zoom/.025))}
-function drawLevelBadgeOnly(ctx:CanvasRenderingContext2D,point:MapPoint,territory:TerritoryPoint,zoom:number){
+function drawLevelGemOnly(ctx:CanvasRenderingContext2D,point:MapPoint,badgeText:string,zoom:number){
   const size=18*levelBadgeScale(zoom)
-  drawLevelGem(ctx,point.x-size/2,point.y-size/2,size,String(territory.level))
+  drawLevelGem(ctx,point.x-size/2,point.y-size/2,size,badgeText)
+}
+function drawLevelBadgeOnly(ctx:CanvasRenderingContext2D,point:MapPoint,territory:TerritoryPoint,zoom:number){
+  drawLevelGemOnly(ctx,point,String(territory.level),zoom)
+}
+function drawLowZoomTerritoryBadge(ctx:CanvasRenderingContext2D,point:MapPoint,territory:TerritoryPoint,boundary:TerritoryBoundary|undefined,zoom:number){
+  const owner=boundary?.owner
+  if(!owner?.tag){drawLevelBadgeOnly(ctx,point,territory,zoom);return}
+  drawBandBadge(ctx,point,String(territory.level),`[${owner.tag}]`,owner.color??'#9c744c','#ff8b76',zoom)
 }
 function drawBandBadge(ctx:CanvasRenderingContext2D,point:MapPoint,badgeText:string,label:string,accent:string,titleColor:string,zoom:number){
   const scale=levelBadgeScale(zoom),badge=18*scale,height=18*scale,fontSize=Math.max(7,9*scale)
@@ -108,20 +116,24 @@ function territoryMarker(ctx:CanvasRenderingContext2D,point:MapPoint,territory:T
   else{ctx.moveTo(0,-radius);ctx.lineTo(radius,0);ctx.lineTo(0,radius);ctx.lineTo(-radius,0);ctx.closePath()}
   ctx.fill();ctx.stroke();ctx.fillStyle='#10151e';ctx.textAlign='center';ctx.textBaseline='middle';ctx.font=`800 ${Math.max(7,radius)}px Inter, system-ui`;ctx.fillText(String(territory.level),0,.5);ctx.restore()
 }
-function drawCompactTerritoryBadge(ctx:CanvasRenderingContext2D,point:MapPoint,territory:TerritoryPoint,boundary:TerritoryBoundary|undefined,zoom:number){
-  const owner=boundary?.owner,prefix=owner?.tag?`[${owner.tag}] `:'',label=owner?`${prefix}${owner.name}`:territoryDisplayName(territory)
+function drawCompactTerritoryBadge(ctx:CanvasRenderingContext2D,point:MapPoint,territory:TerritoryPoint,boundary:TerritoryBoundary|undefined,zoom:number,tagOnly=false){
+  const owner=boundary?.owner,city=territoryDisplayName(territory)
+  const label=owner?(tagOnly&&owner.tag?`[${owner.tag}]`:`${owner.tag?`[${owner.tag}] `:''}${owner.name}`):city
   drawBandBadge(ctx,point,String(territory.level),label,owner?.color??'#9c744c',owner?'#ff8b76':'#f4eee5',zoom)
 }
-function drawTerritoryLabel(ctx:CanvasRenderingContext2D,point:MapPoint,territory:TerritoryPoint,boundary:TerritoryBoundary|undefined,zoom:number){
+function drawTerritoryLabel(ctx:CanvasRenderingContext2D,point:MapPoint,territory:TerritoryPoint,boundary:TerritoryBoundary|undefined,zoom:number,tagOnly=false){
   const city=territoryDisplayName(territory),owner=boundary?.owner,compact=zoom<.13
   const ownerPrefix=owner?.tag?`[${owner.tag}] `:''
-  const title=owner?(compact?`${ownerPrefix}${city}`:`${ownerPrefix}${owner.name}`):city
-  const subtitle=owner&&!compact?city:undefined
+  const title=owner?(tagOnly&&owner.tag?`[${owner.tag}]`:compact?`${ownerPrefix}${city}`:`${ownerPrefix}${owner.name}`):city
+  const subtitle=owner&&(!compact||tagOnly)?city:undefined
   drawPlaceLabel(ctx,point,String(territory.level),title,subtitle,owner?.color??'#d7983f',owner?'#ff765e':'#f5f0e8',zoom)
 }
-function drawFixedBuildingLabel(ctx:CanvasRenderingContext2D,point:MapPoint,name:string,type:'capital'|'armory',accent:string,zoom:number,force=false){
-  if(zoom<MIN_SPRITE_ZOOM&&!force)return
-  if(type==='armory'){drawNameLabel(ctx,point,name,accent,zoom);return}
+function drawFixedBuildingLabel(ctx:CanvasRenderingContext2D,point:MapPoint,name:string,type:'capital'|'armory',accent:string,zoom:number,exportMode=false){
+  if(type==='armory'){
+    if(exportMode||zoom<.045)return
+    drawNameLabel(ctx,point,name,accent,zoom)
+    return
+  }
   if(zoom<.055)drawBandBadge(ctx,point,'7',name,accent,'#f4eee5',zoom)
   else drawPlaceLabel(ctx,point,'7',name,undefined,accent,'#f5f0e8',zoom)
 }
@@ -498,11 +510,13 @@ export function renderBattleMap(ctx:CanvasRenderingContext2D,w:number,h:number,c
   ctx.stroke()
   const corners=[unproject(0,0,camera,w,h),unproject(w,0,camera,w,h),unproject(w,h,camera,w,h),unproject(0,h,camera,w,h)]
   const minX=Math.max(0,Math.floor(Math.min(...corners.map(p=>p.x))-3)),maxX=Math.min(MAP_MAX,Math.ceil(Math.max(...corners.map(p=>p.x))+3)),minY=Math.max(0,Math.floor(Math.min(...corners.map(p=>p.y))-3)),maxY=Math.min(MAP_MAX,Math.ceil(Math.max(...corners.map(p=>p.y))+3))
-  const step=gridStepForZoom(camera.zoom)
-  ctx.strokeStyle='rgba(170,185,204,.1)';ctx.lineWidth=camera.zoom>=.55?1.25:1
-  const startX=Math.floor(minX/step)*step,startY=Math.floor(minY/step)*step
-  for(let x=startX;x<=maxX;x+=step){const a=project({x:x-.5,y:minY-.5},camera,w,h),b=project({x:x-.5,y:maxY+.5},camera,w,h);ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke()}
-  for(let y=startY;y<=maxY;y+=step){const a=project({x:minX-.5,y:y-.5},camera,w,h),b=project({x:maxX+.5,y:y-.5},camera,w,h);ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke()}
+  if(!options.exportMode){
+    const step=gridStepForZoom(camera.zoom)
+    ctx.strokeStyle='rgba(170,185,204,.1)';ctx.lineWidth=camera.zoom>=.55?1.25:1
+    const startX=Math.floor(minX/step)*step,startY=Math.floor(minY/step)*step
+    for(let x=startX;x<=maxX;x+=step){const a=project({x:x-.5,y:minY-.5},camera,w,h),b=project({x:x-.5,y:maxY+.5},camera,w,h);ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke()}
+    for(let y=startY;y<=maxY;y+=step){const a=project({x:minX-.5,y:y-.5},camera,w,h),b=project({x:maxX+.5,y:y-.5},camera,w,h);ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke()}
+  }
   const boundaryAnchorsForMap=boundaryAnchors(options.territoryBoundaries??[])
   for(const boundary of options.territoryBoundaries??[])drawTerritoryBoundary(ctx,camera,w,h,boundary,boundary.territoryId===options.territoryEditor?.territoryId,boundaryAnchorsForMap)
   if(options.territoryEditor?.active)drawTerritoryCells(ctx,camera,w,h,options.territoryEditor.cells,options.territoryEditor.cellSize,'#f1b968',true,true)
@@ -560,10 +574,10 @@ export function renderBattleMap(ctx:CanvasRenderingContext2D,w:number,h:number,c
   }
   if(options.pointer&&camera.zoom>=.2){const p={x:clampCoordinate(options.pointer.x),y:clampCoordinate(options.pointer.y)},s=project(p,camera,w,h),rx=(TILE_WIDTH/2)*camera.zoom,ry=(TILE_HEIGHT/2)*camera.zoom;ctx.strokeStyle='#f5a55a';ctx.lineWidth=2;ctx.strokeRect(s.x-rx,s.y-ry,rx*2,ry*2);ctx.fillStyle='#f6c48e';ctx.font='12px Inter, system-ui';ctx.fillText(`X:${p.x} Y:${p.y}`,s.x+10,s.y-10)}
   ctx.fillStyle='rgba(7,10,15,.78)';ctx.fillRect(12,h-38,255,26);ctx.fillStyle='#c5cfdd';ctx.font='12px Inter, system-ui';ctx.fillText(`Center X:${Math.round(camera.x)} Y:${Math.round(camera.y)}  ·  ${Math.round(camera.zoom*100)}%`,22,h-21)
-  if(camera.zoom>=.045||options.exportMode)for(const turret of TURRETS){const footprint=fixedBuildingFootprint(turret),p=project({x:(footprint.minX+footprint.maxX)/2,y:(footprint.minY+footprint.maxY)/2},camera,w,h);drawNameLabel(ctx,p,turret.name,'#b76b2d',camera.zoom)}
-  if(camera.zoom<MIN_SPRITE_ZOOM)for(const territory of visibleTerritories){const p=project(territory,camera,w,h);drawLevelBadgeOnly(ctx,p,territory,camera.zoom)}
-  else if(camera.zoom<.055)for(const territory of visibleTerritories){const p=project(territory,camera,w,h),boundary=options.territoryBoundaries?.find(item=>item.territoryId===territory.id);drawCompactTerritoryBadge(ctx,p,territory,boundary,camera.zoom)}
-  else for(const territory of visibleTerritories){const p=project(territory,camera,w,h),boundary=options.territoryBoundaries?.find(item=>item.territoryId===territory.id),width=territorySpriteWidth(territory,camera.zoom);drawTerritoryLabel(ctx,{x:p.x,y:p.y+width*.28},territory,boundary,camera.zoom)}
+  if(camera.zoom>=.045&&!options.exportMode)for(const turret of TURRETS){const footprint=fixedBuildingFootprint(turret),p=project({x:(footprint.minX+footprint.maxX)/2,y:(footprint.minY+footprint.maxY)/2},camera,w,h);drawNameLabel(ctx,p,turret.name,'#b76b2d',camera.zoom)}
+  if(camera.zoom<MIN_SPRITE_ZOOM)for(const territory of visibleTerritories){const p=project(territory,camera,w,h),boundary=options.territoryBoundaries?.find(item=>item.territoryId===territory.id);drawLowZoomTerritoryBadge(ctx,p,territory,boundary,camera.zoom)}
+  else if(camera.zoom<.055)for(const territory of visibleTerritories){const p=project(territory,camera,w,h),boundary=options.territoryBoundaries?.find(item=>item.territoryId===territory.id);drawCompactTerritoryBadge(ctx,p,territory,boundary,camera.zoom,Boolean(options.exportMode))}
+  else for(const territory of visibleTerritories){const p=project(territory,camera,w,h),boundary=options.territoryBoundaries?.find(item=>item.territoryId===territory.id),width=territorySpriteWidth(territory,camera.zoom);drawTerritoryLabel(ctx,{x:p.x,y:p.y+width*.28},territory,boundary,camera.zoom,Boolean(options.exportMode))}
   for (const t of sortedTowers) {
     if (options.hive ? !showHiveLabels && t.id !== options.selectedId : !showPlayerDetails) continue
     const p = project(t, camera, w, h)
