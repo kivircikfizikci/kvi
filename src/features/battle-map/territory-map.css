@@ -87,3 +87,7 @@
 .territory-vertex-list button svg { width: 12px; }
 .territory-vertex-list>small { color: #6f7c8f; text-align: center; padding: 8px; font-size: .64rem; }
 .map-canvas-wrap canvas.territory-drawing { cursor: crosshair; }
+.tower-list h3 { gap: 7px; }
+.tower-list h3 > span { margin-left: auto; }
+.tower-list .member-pin-toggle { min-width: 54px; min-height: 25px; padding: 3px 8px; border: 1px solid #3b4656; border-radius: 999px; color: #8e9bad; background: #0c121b; font-size: .64rem; font-weight: 800; }
+.tower-list .member-pin-toggle[aria-pressed='true'] { color: #bdebd6; border-color: #38745a; background: #122c22; }

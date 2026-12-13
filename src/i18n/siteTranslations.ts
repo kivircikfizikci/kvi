@@ -72,6 +72,8 @@ const tr: Messages = {
   'Power trends need at least two saved updates.': 'Güç eğilimleri için en az iki kayıtlı güncelleme gerekir.',
   'Alliance center': 'İttifak merkezi',
   'Alliance members': 'İttifak üyeleri',
+  'Pins on': 'Pinler açık',
+  'Pins off': 'Pinler kapalı',
   'Add player': 'Oyuncu ekle',
   'Search players': 'Oyuncu ara',
   'Filter Franky round participation': 'Franky turu katılımını filtrele',

@@ -4,7 +4,7 @@ import { Button } from '../../components/ui'
 import { db } from '../../db'
 import type { MapTower, StateAllianceRanking, TerritoryBoundary } from '../../types'
 import { clampCoordinate, exportCamera, project, TERRITORIES, TILE_HEIGHT, TILE_WIDTH, unproject, type Camera, type MapPoint, type Rect, type TerritoryPoint } from './mapGeometry'
-import { renderBattleMap } from './mapRenderer'
+import { prepareTerritoryBoundaryGeometry, renderBattleMap } from './mapRenderer'
 import { BlackGoldBattlefield } from './BlackGoldBattlefield'
 import { capturedPositionForMember, hivePlacementForMember, type HiveMemberIdentity } from './hiveFindMe'
 import { useMapPinch, zoomMapBetween } from './useMapPinch'
@@ -56,10 +56,13 @@ function GameMap({ hiveMode, canEdit, currentMember }: {
   } | null>(null)
   const fitted = useRef(false)
   const boundaryInitialized = useRef(false)
+  const wheelFrame = useRef<number | null>(null)
+  const pendingWheel = useRef<{ point: MapPoint; factor: number } | null>(null)
   const [preview, setPreview] = useState<HiveAreaChange>()
   const [chamberPreview, setChamberPreview] = useState<MapPoint>()
   const [middlePan, setMiddlePan] = useState(false)
   const [showPower, setShowPower] = useState(false)
+  const [showAllianceMembers, setShowAllianceMembers] = useState(true)
   const [size, setSize] = useState({ width: 0, height: 0 })
   const [camera, setCamera] = useState(defaultCamera)
   const pinch = useMapPinch(setCamera, size, zoomLimits)
@@ -97,12 +100,18 @@ function GameMap({ hiveMode, canEdit, currentMember }: {
   const visibleTowers = hiveMode
     ? myPosition && !hive.placements.some(placement => placement.playerId === myPosition.id)
       ? [...hiveTowers, myPosition] : hiveTowers
-    : towers
+    : showAllianceMembers ? towers : []
   const selected = hiveMode ? hive.selectedId : selectedId
   const { bounds, chamber } = hive.settings
   const hasSavedBoundary = boundaries.some(item => item.territoryId === boundaryTerritoryId)
 
   useEffect(() => watchMapBuildingAssets(() => setBuildingAssetRevision(value => value + 1)), [])
+
+  useEffect(() => {
+    if (!boundaries.length) return
+    const timer = window.setTimeout(() => prepareTerritoryBoundaryGeometry(boundaries), 0)
+    return () => window.clearTimeout(timer)
+  }, [boundaries])
 
   useEffect(() => {
     let active = true
@@ -219,10 +228,24 @@ function GameMap({ hiveMode, canEdit, currentMember }: {
       event.preventDefault()
       const rect = canvas.getBoundingClientRect()
       const point = { x: event.clientX - rect.left, y: event.clientY - rect.top }
-      setCamera(current => zoomMapBetween(current, point, point, event.deltaY > 0 ? .82 : 1.22, size, zoomLimits))
+      const factor = event.deltaY > 0 ? .82 : 1.22
+      const combinedFactor = (pendingWheel.current?.factor ?? 1) * factor
+      pendingWheel.current = { point, factor: Math.max(.65, Math.min(1.55, combinedFactor)) }
+      if (wheelFrame.current != null) return
+      wheelFrame.current = window.requestAnimationFrame(() => {
+        const queued = pendingWheel.current
+        pendingWheel.current = null
+        wheelFrame.current = null
+        if (queued) setCamera(current => zoomMapBetween(current, queued.point, queued.point, queued.factor, size, zoomLimits))
+      })
     }
     canvas.addEventListener('wheel', wheel, { passive: false })
-    return () => canvas.removeEventListener('wheel', wheel)
+    return () => {
+      canvas.removeEventListener('wheel', wheel)
+      if (wheelFrame.current != null) window.cancelAnimationFrame(wheelFrame.current)
+      wheelFrame.current = null
+      pendingWheel.current = null
+    }
   }, [size])
 
   function worldPoint(event: PointerEvent<HTMLCanvasElement>) {
@@ -632,7 +655,10 @@ function GameMap({ hiveMode, canEdit, currentMember }: {
         </>)}
       </section>}
       <section className="tower-list">
-        <h3>Alliance members <span>{towers.length}</span></h3>
+        <h3>Alliance members <span>{towers.length}</span><button type="button" className="member-pin-toggle"
+          aria-pressed={showAllianceMembers} onClick={() => setShowAllianceMembers(value => !value)}>
+          {showAllianceMembers ? 'Pins on' : 'Pins off'}
+        </button></h3>
         {towers.map(tower => <button key={tower.id} type="button"
           className={selectedId === tower.id ? 'active' : ''}
           onClick={() => {

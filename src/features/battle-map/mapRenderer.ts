@@ -1,6 +1,6 @@
 import type { MapTower, TerritoryBoundary } from '../../types'
 import { formatPower } from '../../utils/format'
-import { ARMORIES, CAPITAL, CAPITAL_BLOCKED, TERRITORIES, type Camera, type MapPoint, type Rect, type TerritoryPoint, clampCoordinate, fixedBuildingFootprint, gridStepForZoom, MAP_MAX, project, TILE_HEIGHT, TILE_WIDTH, TURRETS, unproject } from './mapGeometry'
+import { ARMORIES, CAPITAL, TERRITORIES, type Camera, type MapPoint, type Rect, type TerritoryPoint, clampCoordinate, fixedBuildingFootprint, gridStepForZoom, MAP_MAX, project, TILE_HEIGHT, TILE_WIDTH, TURRETS, unproject } from './mapGeometry'
 import { chamberBounds, type HiveAreaChange } from './hiveLayout'
 import { SHIELD_ZONE_OUTLINE } from './shieldZone'
 import { centeredCellBounds } from './territoryBoundaries'
@@ -39,21 +39,34 @@ function territoryMarker(ctx:CanvasRenderingContext2D,point:MapPoint,territory:T
   else{ctx.moveTo(0,-radius);ctx.lineTo(radius,0);ctx.lineTo(0,radius);ctx.lineTo(-radius,0);ctx.closePath()}
   ctx.fill();ctx.stroke();ctx.fillStyle='#10151e';ctx.textAlign='center';ctx.textBaseline='middle';ctx.font=`800 ${Math.max(7,radius)}px Inter, system-ui`;ctx.fillText(String(territory.level),0,.5);ctx.restore()
 }
+function drawCompactTerritoryBadge(ctx:CanvasRenderingContext2D,point:MapPoint,territory:TerritoryPoint,boundary:TerritoryBoundary|undefined,zoom:number){
+  const scale=Math.max(.68,Math.min(1.2,zoom/.02)),badge=18*scale,height=18*scale
+  const owner=boundary?.owner,prefix=owner?.tag?`[${owner.tag}] `:'',label=owner?`${prefix}${owner.name}`:territoryDisplayName(territory)
+  const fontSize=Math.max(7,9*scale)
+  ctx.save();ctx.font=`800 ${fontSize}px Inter, system-ui, sans-serif`
+  const labelWidth=Math.max(28,Math.min(112*scale,ctx.measureText(label).width+12*scale)),left=point.x-(badge+labelWidth)/2,top=point.y-height/2
+  ctx.shadowColor='rgba(0,0,0,.55)';ctx.shadowBlur=3*scale;ctx.shadowOffsetY=1.5*scale
+  ctx.fillStyle='#efa23d';ctx.strokeStyle='#ffe2a2';ctx.lineWidth=Math.max(1,1.2*scale);ctx.beginPath();ctx.moveTo(left+badge/2,top);ctx.lineTo(left+badge,top+3*scale);ctx.lineTo(left+badge-2*scale,top+height-3*scale);ctx.lineTo(left+badge/2,top+height+2*scale);ctx.lineTo(left+2*scale,top+height-3*scale);ctx.lineTo(left,top+3*scale);ctx.closePath();ctx.fill();ctx.stroke()
+  ctx.fillStyle='#fff8e8';ctx.textAlign='center';ctx.textBaseline='middle';ctx.font=`900 ${Math.max(8,10*scale)}px Inter, system-ui`;ctx.fillText(String(territory.level),left+badge/2,top+height/2)
+  const boxLeft=left+badge-1;ctx.fillStyle='rgba(45,32,20,.91)';ctx.strokeStyle=owner?.color??'#9c744c';ctx.lineWidth=1;ctx.beginPath();ctx.roundRect(boxLeft,top+1*scale,labelWidth,height-1*scale,3*scale);ctx.fill();ctx.stroke()
+  ctx.fillStyle=owner?'#ff8b76':'#f4eee5';ctx.textAlign='left';ctx.font=`800 ${fontSize}px Inter, system-ui, sans-serif`;ctx.fillText(label,boxLeft+6*scale,top+height*.67,labelWidth-10*scale)
+  ctx.restore()
+}
 function drawTerritoryLabel(ctx:CanvasRenderingContext2D,point:MapPoint,territory:TerritoryPoint,boundary:TerritoryBoundary|undefined,zoom:number){
   const city=territoryDisplayName(territory),owner=boundary?.owner
   const ownerPrefix=owner?.tag?`[${owner.tag}] `:'',accent=owner?.color??'#d7983f',detail=owner?`${ownerPrefix}${owner.name}`:city
-  const compact=zoom<.13
-  ctx.save();ctx.font=`800 ${compact?10:12}px Inter, system-ui, sans-serif`
+  const compact=zoom<.13,scale=Math.max(.78,Math.min(1.4,zoom/.11)),primaryFont=(compact?10:11)*scale,secondaryFont=9*scale
+  ctx.save();ctx.font=`800 ${primaryFont}px Inter, system-ui, sans-serif`
   const cityWidth=ctx.measureText(compact&&owner?`${ownerPrefix}${city}`:detail).width
-  const subWidth=!compact&&owner?(ctx.font='700 10px Inter, system-ui, sans-serif',ctx.measureText(city).width):0
-  const labelWidth=Math.max(42,Math.min(190,Math.max(cityWidth,subWidth)+18)),height=!compact&&owner?34:24
+  const subWidth=!compact&&owner?(ctx.font=`700 ${secondaryFont}px Inter, system-ui, sans-serif`,ctx.measureText(city).width):0
+  const labelWidth=Math.max(42*scale,Math.min(190*scale,Math.max(cityWidth,subWidth)+18*scale)),height=(!compact&&owner?34:24)*scale
   const badge=height+2,left=point.x-(labelWidth+badge)/2,top=point.y+8
   ctx.shadowColor='rgba(0,0,0,.55)';ctx.shadowBlur=5;ctx.shadowOffsetY=2
   ctx.fillStyle='#f2a33c';ctx.strokeStyle='#ffe0a0';ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(left+badge/2,top);ctx.lineTo(left+badge,top+5);ctx.lineTo(left+badge-3,top+height-4);ctx.lineTo(left+badge/2,top+height+2);ctx.lineTo(left+3,top+height-4);ctx.lineTo(left,top+5);ctx.closePath();ctx.fill();ctx.stroke()
-  ctx.fillStyle='#fff7e4';ctx.textAlign='center';ctx.textBaseline='middle';ctx.font=`900 ${compact?11:13}px Inter, system-ui`;ctx.fillText(String(territory.level),left+badge/2,top+height/2)
+  ctx.fillStyle='#fff7e4';ctx.textAlign='center';ctx.textBaseline='middle';ctx.font=`900 ${(compact?11:13)*scale}px Inter, system-ui`;ctx.fillText(String(territory.level),left+badge/2,top+height/2)
   const boxLeft=left+badge-2;ctx.fillStyle='rgba(42,31,20,.92)';ctx.strokeStyle=accent;ctx.lineWidth=1;ctx.beginPath();ctx.roundRect(boxLeft,top+1,labelWidth,height,4);ctx.fill();ctx.stroke()
-  ctx.textAlign='left';ctx.fillStyle=owner?'#ff765e':'#f5f0e8';ctx.font=`800 ${compact?10:12}px Inter, system-ui, sans-serif`;ctx.fillText(compact&&owner?`${ownerPrefix}${city}`:detail,boxLeft+9,top+(compact||!owner?16:14),labelWidth-14)
-  if(!compact&&owner){ctx.fillStyle='#d9dee7';ctx.font='700 10px Inter, system-ui, sans-serif';ctx.fillText(city,boxLeft+9,top+28,labelWidth-14)}
+  ctx.textAlign='left';ctx.fillStyle=owner?'#ff765e':'#f5f0e8';ctx.font=`800 ${primaryFont}px Inter, system-ui, sans-serif`;ctx.fillText(compact&&owner?`${ownerPrefix}${city}`:detail,boxLeft+9*scale,top+(compact||!owner?16:14)*scale,labelWidth-14*scale)
+  if(!compact&&owner){ctx.fillStyle='#d9dee7';ctx.font=`700 ${secondaryFont}px Inter, system-ui, sans-serif`;ctx.fillText(city,boxLeft+9*scale,top+28*scale,labelWidth-14*scale)}
   ctx.restore()
 }
 function territorySpriteWidth(territory:TerritoryPoint,zoom:number){
@@ -99,6 +112,7 @@ function uncoveredRunSegments(x1:number,x2:number,covers:{x1:number;x2:number}[]
 
 type BoundaryEdge=[MapPoint,MapPoint]
 const runLoopCache=new WeakMap<object,Map<string,MapPoint[][]>>()
+const runFillPathCache=new WeakMap<object,Map<string,Path2D>>()
 const pointKey=(point:MapPoint)=>`${point.x},${point.y}`
 function traceBoundaryLoops(edges:BoundaryEdge[]){
   const links=new Map<string,number[]>()
@@ -121,46 +135,43 @@ function traceBoundaryLoops(edges:BoundaryEdge[]){
   }
   return loops
 }
-export function coarsenBoundaryLoop(points:MapPoint[],grid:number,phase:number){
-  if(grid<=1)return points
-  const snap=(value:number)=>Math.round((value-phase)/grid)*grid+phase
-  const snapped=points.map(point=>({x:snap(point.x),y:snap(point.y)}))
-    .filter((point,index,list)=>index===0||pointKey(point)!==pointKey(list[index-1]))
-  if(snapped.length>1&&pointKey(snapped[0])===pointKey(snapped.at(-1)!))snapped.pop()
-  if(snapped.length<4)return points
-  let result=snapped,changed=true
-  while(changed&&result.length>4){
+function pointLineDistance(point:MapPoint,a:MapPoint,b:MapPoint){
+  const dx=b.x-a.x,dy=b.y-a.y
+  if(!dx&&!dy)return Math.hypot(point.x-a.x,point.y-a.y)
+  const amount=Math.max(0,Math.min(1,((point.x-a.x)*dx+(point.y-a.y)*dy)/(dx*dx+dy*dy)))
+  return Math.hypot(point.x-(a.x+amount*dx),point.y-(a.y+amount*dy))
+}
+export function simplifyBoundaryLoop(points:MapPoint[],tolerance:number){
+  if(tolerance<=0||points.length<6)return points
+  let result=[...points],changed=true,passes=0
+  while(changed&&result.length>5&&passes++<10){
     changed=false
+    let removed=0
     const next=result.filter((point,index,list)=>{
       const previous=list[(index-1+list.length)%list.length],following=list[(index+1)%list.length]
-      const collinear=(previous.x===point.x&&point.x===following.x)||(previous.y===point.y&&point.y===following.y)
-      if(collinear){changed=true;return false}
+      if(removed<list.length-5&&pointLineDistance(point,previous,following)<=tolerance){changed=true;removed++;return false}
       return true
     })
-    if(next.length<4)break
+    if(next.length<5)break
     result=next
   }
   return result
 }
-function roundedPolygonPath(ctx:CanvasRenderingContext2D,points:MapPoint[],radius:number){
-  if(radius<=0){polygon(ctx,points);return}
-  const toward=(from:MapPoint,to:MapPoint,distance:number)=>{
-    const length=Math.hypot(to.x-from.x,to.y-from.y),amount=length?Math.min(distance,length/2)/length:0
-    return{x:from.x+(to.x-from.x)*amount,y:from.y+(to.y-from.y)*amount}
-  }
+function smoothClosedPath(ctx:CanvasRenderingContext2D,points:MapPoint[]){
   ctx.beginPath()
   points.forEach((point,index)=>{
-    const previous=points[(index-1+points.length)%points.length],following=points[(index+1)%points.length]
-    const before=toward(point,previous,radius),after=toward(point,following,radius)
-    if(index===0)ctx.moveTo(before.x,before.y);else ctx.lineTo(before.x,before.y)
-    ctx.quadraticCurveTo(point.x,point.y,after.x,after.y)
+    const next=points[(index+1)%points.length],middle={x:(point.x+next.x)/2,y:(point.y+next.y)/2}
+    if(index===0)ctx.moveTo(middle.x,middle.y)
+    else ctx.quadraticCurveTo(point.x,point.y,middle.x,middle.y)
   })
-  ctx.closePath()
+  const first=points[0],second=points[1],middle={x:(first.x+second.x)/2,y:(first.y+second.y)/2}
+  ctx.quadraticCurveTo(first.x,first.y,middle.x,middle.y);ctx.closePath()
 }
-function cachedBoundaryRunLoops(runs:{y:number;x1:number;x2:number}[],cellSize:number,centered:boolean,grid:number){
+type BoundaryZoomStyle='exact'|'smooth-near'|'smooth-mid'|'smooth-far'
+function cachedBoundaryRunLoops(runs:{y:number;x1:number;x2:number}[],cellSize:number,centered:boolean,style:BoundaryZoomStyle){
   let cache=runLoopCache.get(runs)
   if(!cache){cache=new Map();runLoopCache.set(runs,cache)}
-  const cacheKey=`${cellSize}:${centered?1:0}:${grid}`
+  const cacheKey=`${cellSize}:${centered?1:0}:${style}`
   const existing=cache.get(cacheKey)
   if(existing)return existing
   const byY=new Map<number,{x1:number;x2:number}[]>()
@@ -172,24 +183,47 @@ function cachedBoundaryRunLoops(runs:{y:number;x1:number;x2:number}[],cellSize:n
     for(const segment of uncoveredRunSegments(run.x1,run.x2,byY.get(run.y-cellSize)??[],cellSize))edges.push([{x:segment.x1-offset,y:top},{x:segment.x2+cellSize-offset,y:top}])
     for(const segment of uncoveredRunSegments(run.x1,run.x2,byY.get(run.y+cellSize)??[],cellSize))edges.push([{x:segment.x1-offset,y:bottom},{x:segment.x2+cellSize-offset,y:bottom}])
   }
-  const loops=traceBoundaryLoops(edges).map(loop=>coarsenBoundaryLoop(loop,grid,centered?cellSize/2:0))
+  const tolerance=style==='smooth-far'?3.5:style==='smooth-mid'?2.2:style==='smooth-near'?1.2:0
+  const loops=traceBoundaryLoops(edges).map(loop=>simplifyBoundaryLoop(loop,tolerance))
   cache.set(cacheKey,loops)
   return loops
 }
+function cachedBoundaryFillPath(runs:{y:number;x1:number;x2:number}[],cellSize:number,centered:boolean){
+  let cache=runFillPathCache.get(runs)
+  if(!cache){cache=new Map();runFillPathCache.set(runs,cache)}
+  const cacheKey=`${cellSize}:${centered?1:0}`
+  const existing=cache.get(cacheKey)
+  if(existing)return existing
+  const offset=centered?cellSize/2:0,path=new Path2D()
+  for(const run of runs)path.rect(run.x1-offset,run.y-offset,run.x2-run.x1+cellSize,cellSize)
+  cache.set(cacheKey,path)
+  return path
+}
+
+export function prepareTerritoryBoundaryGeometry(boundaries:TerritoryBoundary[]){
+  for(const boundary of boundaries){
+    if(!boundary.runs?.length||!boundary.cellSize)continue
+    const centered=boundary.cellAnchor==='center'
+    cachedBoundaryFillPath(boundary.runs,boundary.cellSize,centered)
+    for(const style of ['exact','smooth-near','smooth-mid','smooth-far'] as const)
+      cachedBoundaryRunLoops(boundary.runs,boundary.cellSize,centered,style)
+  }
+}
 
 function drawTerritoryRuns(ctx:CanvasRenderingContext2D,camera:Camera,w:number,h:number,runs:{y:number;x1:number;x2:number}[],cellSize:number,color:string,selected:boolean,centered=false){
-  ctx.save();ctx.fillStyle=`${color}${selected?'46':'32'}`
-  const offset=centered?cellSize/2:0
-  for(const run of runs){
-    const left=run.x1-offset,right=run.x2+cellSize-offset,top=run.y-offset,bottom=run.y+cellSize-offset
-    polygon(ctx,[{x:left,y:top},{x:right,y:top},{x:right,y:bottom},{x:left,y:bottom}].map(point=>project(point,camera,w,h)));ctx.fill()
+  const style:BoundaryZoomStyle=selected||camera.zoom>.1?'exact':camera.zoom<=.025?'smooth-far':camera.zoom<=.055?'smooth-mid':'smooth-near'
+  if(style==='exact'){
+    ctx.save();ctx.fillStyle=`${color}${selected?'46':'32'}`
+    ctx.translate(w/2,h/2);ctx.scale(TILE_WIDTH*camera.zoom,-TILE_HEIGHT*camera.zoom);ctx.translate(-camera.x,-camera.y)
+    ctx.fill(cachedBoundaryFillPath(runs,cellSize,centered));ctx.restore()
   }
-  const grid=selected||camera.zoom>=.18?1:camera.zoom>=.09?2:camera.zoom>=.045?3:5
-  const radius=selected||camera.zoom>=.18?0:camera.zoom>=.09?2.25:3.5
-  for(const loop of cachedBoundaryRunLoops(runs,cellSize,centered,grid)){
-    roundedPolygonPath(ctx,loop.map(point=>project(point,camera,w,h)),radius)
-    if(!selected){ctx.strokeStyle=color;ctx.globalAlpha=.34;ctx.lineWidth=camera.zoom>=.09?4:5.5;ctx.shadowColor=color;ctx.shadowBlur=8;ctx.stroke();ctx.globalAlpha=1}
-    ctx.strokeStyle=selected?'#ffd195':`${color}f2`;ctx.lineWidth=selected?2.8:camera.zoom>=.18?1.5:2.1;ctx.shadowColor=selected?'rgba(255,209,149,.42)':`${color}88`;ctx.shadowBlur=selected?4:2;ctx.stroke()
+  ctx.save();ctx.lineJoin=style==='exact'?'miter':'round';ctx.lineCap=style==='exact'?'square':'round'
+  for(const loop of cachedBoundaryRunLoops(runs,cellSize,centered,style)){
+    const screenPoints=loop.map(point=>project(point,camera,w,h))
+    if(style==='exact')polygon(ctx,screenPoints);else smoothClosedPath(ctx,screenPoints)
+    if(style!=='exact'){ctx.fillStyle=`${color}32`;ctx.fill()}
+    if(!selected&&style!=='exact'){ctx.strokeStyle=color;ctx.globalAlpha=.32;ctx.lineWidth=5.5;ctx.shadowColor=color;ctx.shadowBlur=8;ctx.stroke();ctx.globalAlpha=1}
+    ctx.strokeStyle=selected?'#ffd195':`${color}f2`;ctx.lineWidth=selected?2.8:style==='exact'?1.4:2.1;ctx.shadowColor=selected?'rgba(255,209,149,.42)':`${color}88`;ctx.shadowBlur=selected?4:style==='exact'?0:2;ctx.stroke()
   }
   ctx.restore()
 }
@@ -236,16 +270,13 @@ export function renderBattleMap(ctx:CanvasRenderingContext2D,w:number,h:number,c
   const startX=Math.floor(minX/step)*step,startY=Math.floor(minY/step)*step
   for(let x=startX;x<=maxX;x+=step){const a=project({x:x-.5,y:minY-.5},camera,w,h),b=project({x:x-.5,y:maxY+.5},camera,w,h);ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke()}
   for(let y=startY;y<=maxY;y+=step){const a=project({x:minX-.5,y:y-.5},camera,w,h),b=project({x:maxX+.5,y:y-.5},camera,w,h);ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke()}
-  area(ctx,camera,w,h,CAPITAL_BLOCKED.minX,CAPITAL_BLOCKED.maxX,CAPITAL_BLOCKED.minY,CAPITAL_BLOCKED.maxY,'rgba(187,63,63,.18)','rgba(255,100,100,.65)')
-  for(const b of ARMORIES){const footprint=fixedBuildingFootprint(b);area(ctx,camera,w,h,footprint.minX,footprint.maxX,footprint.minY,footprint.maxY,'rgba(74,112,146,.14)','rgba(103,167,221,.34)')}
-  for(const b of TURRETS){const footprint=fixedBuildingFootprint(b);area(ctx,camera,w,h,footprint.minX,footprint.maxX,footprint.minY,footprint.maxY,'rgba(182,118,54,.18)','rgba(246,171,88,.5)')}
   for(const boundary of options.territoryBoundaries??[])drawTerritoryBoundary(ctx,camera,w,h,boundary,boundary.territoryId===options.territoryEditor?.territoryId)
   if(options.territoryEditor?.active)drawTerritoryCells(ctx,camera,w,h,options.territoryEditor.cells,options.territoryEditor.cellSize,'#f1b968',true,true)
   const visibleTerritories=options.hive?[]:TERRITORIES.filter(t=>t.x>=minX-7&&t.x<=maxX+7&&t.y>=minY-7&&t.y<=maxY+7)
   for(const territory of visibleTerritories){
     const p=project(territory,camera,w,h),boundary=options.territoryBoundaries?.find(item=>item.territoryId===territory.id)
     const width=territorySpriteWidth(territory,camera.zoom)
-    if(camera.zoom<.028||!drawBuildingSprite(ctx,p,territoryAssetKey(territory),width,boundary?.owner?.color,!boundary?.owner))territoryMarker(ctx,p,territory,camera.zoom,boundary?.owner?.color)
+    if(camera.zoom>=.028&&!drawBuildingSprite(ctx,p,territoryAssetKey(territory),width,boundary?.owner?.color,!boundary?.owner))territoryMarker(ctx,p,territory,camera.zoom,boundary?.owner?.color)
   }
   if (options.hive && chamber) {
     const { bounds, preview, editing } = options.hive
@@ -296,7 +327,8 @@ export function renderBattleMap(ctx:CanvasRenderingContext2D,w:number,h:number,c
   if(options.pointer&&camera.zoom>=.2){const p={x:clampCoordinate(options.pointer.x),y:clampCoordinate(options.pointer.y)},s=project(p,camera,w,h),rx=(TILE_WIDTH/2)*camera.zoom,ry=(TILE_HEIGHT/2)*camera.zoom;ctx.strokeStyle='#f5a55a';ctx.lineWidth=2;ctx.strokeRect(s.x-rx,s.y-ry,rx*2,ry*2);ctx.fillStyle='#f6c48e';ctx.font='12px Inter, system-ui';ctx.fillText(`X:${p.x} Y:${p.y}`,s.x+10,s.y-10)}
   ctx.fillStyle='rgba(7,10,15,.78)';ctx.fillRect(12,h-38,255,26);ctx.fillStyle='#c5cfdd';ctx.font='12px Inter, system-ui';ctx.fillText(`Center X:${Math.round(camera.x)} Y:${Math.round(camera.y)}  ·  ${Math.round(camera.zoom*100)}%`,22,h-21)
   if(camera.zoom>=.045||options.exportMode)for(const turret of TURRETS){const footprint=fixedBuildingFootprint(turret),p=project({x:(footprint.minX+footprint.maxX)/2,y:(footprint.minY+footprint.maxY)/2},camera,w,h);singleLabel(ctx,p.x,p.y,turret.name,'#b76b2d')}
-  if(camera.zoom>=.055)for(const territory of visibleTerritories){const p=project(territory,camera,w,h),boundary=options.territoryBoundaries?.find(item=>item.territoryId===territory.id),width=territorySpriteWidth(territory,camera.zoom);drawTerritoryLabel(ctx,{x:p.x,y:p.y+width*.28},territory,boundary,camera.zoom)}
+  if(camera.zoom<.055)for(const territory of visibleTerritories){const p=project(territory,camera,w,h),boundary=options.territoryBoundaries?.find(item=>item.territoryId===territory.id);drawCompactTerritoryBadge(ctx,p,territory,boundary,camera.zoom)}
+  else for(const territory of visibleTerritories){const p=project(territory,camera,w,h),boundary=options.territoryBoundaries?.find(item=>item.territoryId===territory.id),width=territorySpriteWidth(territory,camera.zoom);drawTerritoryLabel(ctx,{x:p.x,y:p.y+width*.28},territory,boundary,camera.zoom)}
   for (const t of sortedTowers) {
     if (options.hive ? !showHiveLabels && t.id !== options.selectedId : !showPlayerDetails) continue
     const p = project(t, camera, w, h)
