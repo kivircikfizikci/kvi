@@ -1,6 +1,11 @@
 export const siteUpdates = [
   {
     date: "2026-12-13",
+    title: "Cleaner building labels on the Game Map",
+    summary: "Armory and turret labels no longer carry a badge and share the same name tag design. The Capital is labelled as a level 7 site, and building artwork now fills a zoom-scaled icon box that follows the badge sizing.",
+  },
+  {
+    date: "2026-12-13",
     title: "Map labels and icons that scale with zoom",
     summary: "Below 2.5% zoom territories show only their level badge, drawn with the same badge design as higher zoom levels. Territory and building icons now scale with zoom like labels, and the Capital uses the same compact label style without coordinates.",
   },
