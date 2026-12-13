@@ -1,5 +1,10 @@
 export const siteUpdates = [
   {
+    date: "2026-12-13",
+    title: "Smoother territory borders at low zoom",
+    summary: "Below 10% zoom, territory borders are resampled every four map units and drawn with three-point curves, so curved and stepped edges stay smooth. Junctions and map edges stay fixed, and shared borders are drawn identically on both sides.",
+  },
+  {
     date: "2026-12-02",
     title: "State CP capture validation",
     summary: "State player power now requires the real CP ranking structure, including HQ level, so unrelated power rankings cannot replace it.",

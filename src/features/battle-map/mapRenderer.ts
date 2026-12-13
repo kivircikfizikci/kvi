@@ -1,9 +1,9 @@
 import type { MapTower, TerritoryBoundary } from '../../types'
 import { formatPower } from '../../utils/format'
-import { ARMORIES, CAPITAL, TERRITORIES, type Camera, type MapPoint, type Rect, type TerritoryPoint, clampCoordinate, fixedBuildingFootprint, gridStepForZoom, MAP_MAX, project, TILE_HEIGHT, TILE_WIDTH, TURRETS, unproject } from './mapGeometry'
+import { ARMORIES, CAPITAL, TERRITORIES, type Camera, type MapPoint, type Rect, type TerritoryPoint, clampCoordinate, fixedBuildingFootprint, gridStepForZoom, MAP_MAX, MAP_MIN, project, TILE_HEIGHT, TILE_WIDTH, TURRETS, unproject } from './mapGeometry'
 import { chamberBounds, type HiveAreaChange } from './hiveLayout'
 import { SHIELD_ZONE_OUTLINE } from './shieldZone'
-import { centeredCellBounds } from './territoryBoundaries'
+import { centeredCellBounds, cellsToRuns } from './territoryBoundaries'
 import { mapBuildingImage, territoryAssetKey, territoryDisplayName, type MapBuildingAssetKey } from './mapBuildingAssets'
 
 type RenderTower = MapTower & { totalPower?: number }
@@ -78,16 +78,20 @@ function fixedSpriteWidth(type:'capital'|'armory'|'turret',zoom:number){
   const maximum=type==='capital'?210:type==='armory'?145:62
   return Math.max(type==='turret'?18:26,Math.min(maximum,footprint*TILE_WIDTH*zoom))
 }
-function drawTerritoryBoundary(ctx:CanvasRenderingContext2D,camera:Camera,w:number,h:number,boundary:TerritoryBoundary,selected:boolean){
+function drawTerritoryBoundary(ctx:CanvasRenderingContext2D,camera:Camera,w:number,h:number,boundary:TerritoryBoundary,selected:boolean,anchors:BoundaryAnchors){
   const territory=TERRITORIES.find(item=>item.id===boundary.territoryId)
   if(!territory)return
   const color=boundary.owner?.color??'#9aa3ad'
   if(boundary.runs?.length&&boundary.cellSize){
-    drawTerritoryRuns(ctx,camera,w,h,boundary.runs,boundary.cellSize,color,selected,boundary.cellAnchor==='center')
+    drawTerritoryRuns(ctx,camera,w,h,boundary.runs,boundary.cellSize,color,selected,boundary.cellAnchor==='center',anchors)
     return
   }
   if(boundary.cells?.length&&boundary.cellSize){
-    drawTerritoryCells(ctx,camera,w,h,boundary.cells,boundary.cellSize,color,selected,boundary.cellAnchor==='center')
+    const centered=boundary.cellAnchor==='center'
+    if(!selected&&boundaryZoomStyle(camera.zoom)==='smooth')
+      drawTerritoryRuns(ctx,camera,w,h,cellsToRuns(boundary.cells,boundary.cellSize),boundary.cellSize,color,false,centered,anchors)
+    else
+      drawTerritoryCells(ctx,camera,w,h,boundary.cells,boundary.cellSize,color,selected,centered)
     return
   }
   if(!boundary.points||boundary.points.length<3)return
@@ -108,6 +112,18 @@ function uncoveredRunSegments(x1:number,x2:number,covers:{x1:number;x2:number}[]
     })
   }
   return segments
+}
+function runBoundaryEdges(runs:{y:number;x1:number;x2:number}[],cellSize:number,centered:boolean){
+  const byY=new Map<number,{x1:number;x2:number}[]>()
+  for(const run of runs)byY.set(run.y,[...(byY.get(run.y)??[]),run])
+  const offset=centered?cellSize/2:0,edges:BoundaryEdge[]=[]
+  for(const run of runs){
+    const left=run.x1-offset,right=run.x2+cellSize-offset,top=run.y-offset,bottom=run.y+cellSize-offset
+    edges.push([{x:left,y:top},{x:left,y:bottom}],[{x:right,y:top},{x:right,y:bottom}])
+    for(const segment of uncoveredRunSegments(run.x1,run.x2,byY.get(run.y-cellSize)??[],cellSize))edges.push([{x:segment.x1-offset,y:top},{x:segment.x2+cellSize-offset,y:top}])
+    for(const segment of uncoveredRunSegments(run.x1,run.x2,byY.get(run.y+cellSize)??[],cellSize))edges.push([{x:segment.x1-offset,y:bottom},{x:segment.x2+cellSize-offset,y:bottom}])
+  }
+  return edges
 }
 
 type BoundaryEdge=[MapPoint,MapPoint]
@@ -135,56 +151,209 @@ function traceBoundaryLoops(edges:BoundaryEdge[]){
   }
   return loops
 }
-function pointLineDistance(point:MapPoint,a:MapPoint,b:MapPoint){
-  const dx=b.x-a.x,dy=b.y-a.y
-  if(!dx&&!dy)return Math.hypot(point.x-a.x,point.y-a.y)
-  const amount=Math.max(0,Math.min(1,((point.x-a.x)*dx+(point.y-a.y)*dy)/(dx*dx+dy*dy)))
-  return Math.hypot(point.x-(a.x+amount*dx),point.y-(a.y+amount*dy))
+export type BoundaryAnchors={points:Set<string>;signature:string}
+const anchorCache=new WeakMap<object,BoundaryAnchors>()
+function normalizedEdgeKey(edge:BoundaryEdge){
+  const first=pointKey(edge[0]),second=pointKey(edge[1])
+  return first<second?`${first}|${second}`:`${second}|${first}`
 }
-export function simplifyBoundaryLoop(points:MapPoint[],tolerance:number){
-  if(tolerance<=0||points.length<6)return points
-  let result=[...points],changed=true,passes=0
-  while(changed&&result.length>5&&passes++<10){
-    changed=false
-    let removed=0
-    const next=result.filter((point,index,list)=>{
-      const previous=list[(index-1+list.length)%list.length],following=list[(index+1)%list.length]
-      if(removed<list.length-5&&pointLineDistance(point,previous,following)<=tolerance){changed=true;removed++;return false}
-      return true
-    })
-    if(next.length<5)break
-    result=next
+function buildVertexIndex(vertices:Map<string,MapPoint>){
+  const byX=new Map<number,number[]>(),byY=new Map<number,number[]>()
+  for(const point of vertices.values()){
+    const xs=byX.get(point.x)
+    if(xs)xs.push(point.y);else byX.set(point.x,[point.y])
+    const ys=byY.get(point.y)
+    if(ys)ys.push(point.x);else byY.set(point.y,[point.x])
+  }
+  for(const values of byX.values())values.sort((a,b)=>a-b)
+  for(const values of byY.values())values.sort((a,b)=>a-b)
+  return{byX,byY}
+}
+function splitBoundaryEdge([a,b]:BoundaryEdge,index:{byX:Map<number,number[]>;byY:Map<number,number[]>}):BoundaryEdge[]{
+  if(a.x!==b.x&&a.y!==b.y)return[[a,b]]
+  if(a.y===b.y){
+    const minX=Math.min(a.x,b.x),maxX=Math.max(a.x,b.x)
+    const cuts=(index.byY.get(a.y)??[]).filter(x=>x>minX&&x<maxX)
+    const xs=[minX,...cuts,maxX]
+    return xs.slice(1).map((x,item)=>[{x:xs[item],y:a.y},{x,y:a.y}])
+  }
+  const minY=Math.min(a.y,b.y),maxY=Math.max(a.y,b.y)
+  const cuts=(index.byX.get(a.x)??[]).filter(y=>y>minY&&y<maxY)
+  const ys=[minY,...cuts,maxY]
+  return ys.slice(1).map((y,item)=>[{x:a.x,y:ys[item]},{x:a.x,y}])
+}
+export function computeBoundaryAnchors(boundaries:TerritoryBoundary[]):BoundaryAnchors{
+  const edges=new Map<string,BoundaryEdge>(),vertices=new Map<string,MapPoint>()
+  for(const boundary of boundaries){
+    if(!boundary.cellSize)continue
+    const runs=boundary.runs?.length?boundary.runs:boundary.cells?.length?cellsToRuns(boundary.cells,boundary.cellSize):null
+    if(!runs?.length)continue
+    for(const edge of runBoundaryEdges(runs,boundary.cellSize,boundary.cellAnchor==='center')){
+      const key=normalizedEdgeKey(edge)
+      if(!edges.has(key))edges.set(key,edge)
+      for(const point of edge)vertices.set(pointKey(point),point)
+    }
+  }
+  const index=buildVertexIndex(vertices),split=new Map<string,BoundaryEdge>()
+  for(const edge of edges.values())for(const part of splitBoundaryEdge(edge,index))split.set(normalizedEdgeKey(part),part)
+  const degree=new Map<string,number>()
+  for(const [a,b] of split.values()){
+    degree.set(pointKey(a),(degree.get(pointKey(a))??0)+1)
+    degree.set(pointKey(b),(degree.get(pointKey(b))??0)+1)
+  }
+  const points=new Set<string>()
+  for(const [key,count] of degree){
+    const [x,y]=key.split(',').map(Number)
+    if(count>=3||count===1||x<=MAP_MIN||x>=MAP_MAX||y<=MAP_MIN||y>=MAP_MAX)points.add(key)
+  }
+  return{points,signature:[...points].sort().join(';')}
+}
+function boundaryAnchors(boundaries:TerritoryBoundary[]){
+  const cached=anchorCache.get(boundaries)
+  if(cached)return cached
+  const computed=computeBoundaryAnchors(boundaries)
+  anchorCache.set(boundaries,computed)
+  return computed
+}
+export function boundaryZoomStyle(zoom:number):'exact'|'smooth'{
+  return zoom>=.1?'exact':'smooth'
+}
+export const SMOOTH_BOUNDARY_SPACING=4
+function resampleSegment(points:MapPoint[],spacing:number){
+  if(points.length<2||spacing<=0)return points.slice()
+  const reverse=pointKey(points[0])>pointKey(points[points.length-1])
+  const source=reverse?[...points].reverse():points
+  const sampled:MapPoint[]=[source[0]]
+  let carry=0
+  for(let index=1;index<source.length;index++){
+    const from=source[index-1],to=source[index]
+    const length=Math.hypot(to.x-from.x,to.y-from.y)
+    if(length<=0)continue
+    let travelled=0
+    while(carry+length-travelled>=spacing){
+      travelled+=spacing-carry
+      const ratio=travelled/length
+      sampled.push({x:from.x+(to.x-from.x)*ratio,y:from.y+(to.y-from.y)*ratio})
+      carry=0
+    }
+    carry+=length-travelled
+  }
+  const end=source[source.length-1],last=sampled[sampled.length-1]
+  if(Math.hypot(end.x-last.x,end.y-last.y)>1e-9)sampled.push(end)
+  return reverse?sampled.reverse():sampled
+}
+function resampleClosedLoop(points:MapPoint[],spacing:number){
+  const sampled=resampleSegment([...points,points[0]],spacing)
+  sampled.pop()
+  return sampled.length>=3?sampled:points
+}
+function insertAnchorVertices(points:MapPoint[],anchors:Set<string>){
+  if(!anchors.size)return points
+  const byRow=new Map<number,number[]>(),byColumn=new Map<number,number[]>()
+  for(const key of anchors){
+    const [x,y]=key.split(',').map(Number)
+    const row=byRow.get(y)
+    if(row)row.push(x);else byRow.set(y,[x])
+    const column=byColumn.get(x)
+    if(column)column.push(y);else byColumn.set(x,[y])
+  }
+  for(const values of byRow.values())values.sort((a,b)=>a-b)
+  for(const values of byColumn.values())values.sort((a,b)=>a-b)
+  // Another territory's junction can land in the middle of a long straight edge.
+  // Insert those anchors as vertices so every loop splits into the same chains.
+  const result:MapPoint[]=[]
+  for(let index=0;index<points.length;index++){
+    const from=points[index],to=points[(index+1)%points.length]
+    result.push(from)
+    if(from.y===to.y&&from.x!==to.x){
+      const minX=Math.min(from.x,to.x),maxX=Math.max(from.x,to.x)
+      const cuts=(byRow.get(from.y)??[]).filter(x=>x>minX+1e-9&&x<maxX-1e-9)
+      if(from.x>to.x)cuts.reverse()
+      for(const x of cuts)result.push({x,y:from.y})
+    }else if(from.x===to.x&&from.y!==to.y){
+      const minY=Math.min(from.y,to.y),maxY=Math.max(from.y,to.y)
+      const cuts=(byColumn.get(from.x)??[]).filter(y=>y>minY+1e-9&&y<maxY-1e-9)
+      if(from.y>to.y)cuts.reverse()
+      for(const y of cuts)result.push({x:from.x,y})
+    }
   }
   return result
 }
-function smoothClosedPath(ctx:CanvasRenderingContext2D,points:MapPoint[]){
-  ctx.beginPath()
-  points.forEach((point,index)=>{
-    const next=points[(index+1)%points.length],middle={x:(point.x+next.x)/2,y:(point.y+next.y)/2}
-    if(index===0)ctx.moveTo(middle.x,middle.y)
-    else ctx.quadraticCurveTo(point.x,point.y,middle.x,middle.y)
-  })
-  const first=points[0],second=points[1],middle={x:(first.x+second.x)/2,y:(first.y+second.y)/2}
-  ctx.quadraticCurveTo(first.x,first.y,middle.x,middle.y);ctx.closePath()
+export function smoothBoundaryLoop(points:MapPoint[],anchors:Set<string>,spacing=SMOOTH_BOUNDARY_SPACING){
+  if(points.length<4||spacing<=0)return points
+  const loop=insertAnchorVertices(points,anchors),count=loop.length,anchorIndexes:number[]=[]
+  loop.forEach((point,index)=>{if(anchors.has(pointKey(point)))anchorIndexes.push(index)})
+  if(!anchorIndexes.length)return resampleClosedLoop(points,spacing)
+  // Junction anchors split the outline into chains. Every chain is resampled from a
+  // canonical end, so both territories sharing a border emit the exact same points
+  // and their three-point curves overlap instead of leaving a gap.
+  const start=anchorIndexes[0],rotated=loop.slice(start).concat(loop.slice(0,start))
+  const isAnchor=rotated.map(point=>anchors.has(pointKey(point))),kept:MapPoint[]=[]
+  let chainStart=0
+  for(let index=1;index<=count;index++){
+    const closes=index===count
+    if(!closes&&!isAnchor[index])continue
+    const chain=closes?[...rotated.slice(chainStart),rotated[0]]:rotated.slice(chainStart,index+1)
+    const sampled=resampleSegment(chain,spacing)
+    for(const point of sampled.slice(0,-1))kept.push(point)
+    chainStart=index
+  }
+  return kept.length>=3?kept:points
 }
-type BoundaryZoomStyle='exact'|'smooth-near'|'smooth-mid'|'smooth-far'
-function cachedBoundaryRunLoops(runs:{y:number;x1:number;x2:number}[],cellSize:number,centered:boolean,style:BoundaryZoomStyle){
+function smoothClosedPath(ctx:CanvasRenderingContext2D,points:MapPoint[],fixed:boolean[]){
+  if(points.length<3){polygon(ctx,points);return}
+  const start=points.findIndex((_,index)=>fixed[index])
+  if(start<0){
+    ctx.beginPath()
+    points.forEach((point,index)=>{
+      const next=points[(index+1)%points.length],middle={x:(point.x+next.x)/2,y:(point.y+next.y)/2}
+      if(index===0)ctx.moveTo(middle.x,middle.y)
+      else ctx.quadraticCurveTo(point.x,point.y,middle.x,middle.y)
+    })
+    const first=points[0],second=points[1],middle={x:(first.x+second.x)/2,y:(first.y+second.y)/2}
+    ctx.quadraticCurveTo(first.x,first.y,middle.x,middle.y);ctx.closePath()
+    return
+  }
+  const count=points.length
+  ctx.beginPath();ctx.moveTo(points[start].x,points[start].y)
+  let index=start
+  do{
+    let next=index
+    do{next=(next+1)%count}while(!fixed[next]&&next!==index)
+    const chain:MapPoint[]=[]
+    let cursor=(index+1)%count
+    while(cursor!==next){chain.push(points[cursor]);cursor=(cursor+1)%count}
+    const end=points[next]
+    if(!chain.length)ctx.lineTo(end.x,end.y)
+    else{
+      const first=chain[0],last=chain[chain.length-1]
+      ctx.lineTo((points[index].x+first.x)/2,(points[index].y+first.y)/2)
+      for(let item=0;item<chain.length-1;item++){
+        const current=chain[item],following=chain[item+1]
+        ctx.quadraticCurveTo(current.x,current.y,(current.x+following.x)/2,(current.y+following.y)/2)
+      }
+      ctx.quadraticCurveTo(last.x,last.y,(last.x+end.x)/2,(last.y+end.y)/2)
+      ctx.lineTo(end.x,end.y)
+    }
+    index=next
+  }while(index!==start)
+  ctx.closePath()
+}
+type BoundaryZoomStyle='exact'|'smooth'
+export function boundaryRunLoops(runs:{y:number;x1:number;x2:number}[],cellSize:number,centered:boolean,style:BoundaryZoomStyle,anchors:BoundaryAnchors){
+  return traceBoundaryLoops(runBoundaryEdges(runs,cellSize,centered)).map(loop=>style==='smooth'
+    ?smoothBoundaryLoop(loop,anchors.points)
+    :loop)
+}
+function cachedBoundaryRunLoops(runs:{y:number;x1:number;x2:number}[],cellSize:number,centered:boolean,style:BoundaryZoomStyle,anchors:BoundaryAnchors){
   let cache=runLoopCache.get(runs)
   if(!cache){cache=new Map();runLoopCache.set(runs,cache)}
-  const cacheKey=`${cellSize}:${centered?1:0}:${style}`
+  const cacheKey=`${cellSize}:${centered?1:0}:${style}:${anchors.signature}`
   const existing=cache.get(cacheKey)
   if(existing)return existing
-  const byY=new Map<number,{x1:number;x2:number}[]>()
-  for(const run of runs)byY.set(run.y,[...(byY.get(run.y)??[]),run])
-  const offset=centered?cellSize/2:0,edges:BoundaryEdge[]=[]
-  for(const run of runs){
-    const left=run.x1-offset,right=run.x2+cellSize-offset,top=run.y-offset,bottom=run.y+cellSize-offset
-    edges.push([{x:left,y:top},{x:left,y:bottom}],[{x:right,y:top},{x:right,y:bottom}])
-    for(const segment of uncoveredRunSegments(run.x1,run.x2,byY.get(run.y-cellSize)??[],cellSize))edges.push([{x:segment.x1-offset,y:top},{x:segment.x2+cellSize-offset,y:top}])
-    for(const segment of uncoveredRunSegments(run.x1,run.x2,byY.get(run.y+cellSize)??[],cellSize))edges.push([{x:segment.x1-offset,y:bottom},{x:segment.x2+cellSize-offset,y:bottom}])
-  }
-  const tolerance=style==='smooth-far'?3.5:style==='smooth-mid'?2.2:style==='smooth-near'?1.2:0
-  const loops=traceBoundaryLoops(edges).map(loop=>simplifyBoundaryLoop(loop,tolerance))
+  // At low zoom the outline is resampled in loose chords so staircase edges read as
+  // curves; shared borders emit the same samples for both territories.
+  const loops=boundaryRunLoops(runs,cellSize,centered,style,anchors)
   cache.set(cacheKey,loops)
   return loops
 }
@@ -201,26 +370,29 @@ function cachedBoundaryFillPath(runs:{y:number;x1:number;x2:number}[],cellSize:n
 }
 
 export function prepareTerritoryBoundaryGeometry(boundaries:TerritoryBoundary[]){
+  const anchors=boundaryAnchors(boundaries)
   for(const boundary of boundaries){
-    if(!boundary.runs?.length||!boundary.cellSize)continue
+    if(!boundary.cellSize)continue
+    const runs=boundary.runs?.length?boundary.runs:boundary.cells?.length?cellsToRuns(boundary.cells,boundary.cellSize):null
+    if(!runs?.length)continue
     const centered=boundary.cellAnchor==='center'
-    cachedBoundaryFillPath(boundary.runs,boundary.cellSize,centered)
-    for(const style of ['exact','smooth-near','smooth-mid','smooth-far'] as const)
-      cachedBoundaryRunLoops(boundary.runs,boundary.cellSize,centered,style)
+    cachedBoundaryFillPath(runs,boundary.cellSize,centered)
+    for(const style of ['exact','smooth'] as const)
+      cachedBoundaryRunLoops(runs,boundary.cellSize,centered,style,anchors)
   }
 }
 
-function drawTerritoryRuns(ctx:CanvasRenderingContext2D,camera:Camera,w:number,h:number,runs:{y:number;x1:number;x2:number}[],cellSize:number,color:string,selected:boolean,centered=false){
-  const style:BoundaryZoomStyle=selected||camera.zoom>.1?'exact':camera.zoom<=.025?'smooth-far':camera.zoom<=.055?'smooth-mid':'smooth-near'
+function drawTerritoryRuns(ctx:CanvasRenderingContext2D,camera:Camera,w:number,h:number,runs:{y:number;x1:number;x2:number}[],cellSize:number,color:string,selected:boolean,centered:boolean,anchors:BoundaryAnchors){
+  const style:BoundaryZoomStyle=selected?'exact':boundaryZoomStyle(camera.zoom)
   if(style==='exact'){
     ctx.save();ctx.fillStyle=`${color}${selected?'46':'32'}`
     ctx.translate(w/2,h/2);ctx.scale(TILE_WIDTH*camera.zoom,-TILE_HEIGHT*camera.zoom);ctx.translate(-camera.x,-camera.y)
     ctx.fill(cachedBoundaryFillPath(runs,cellSize,centered));ctx.restore()
   }
   ctx.save();ctx.lineJoin=style==='exact'?'miter':'round';ctx.lineCap=style==='exact'?'square':'round'
-  for(const loop of cachedBoundaryRunLoops(runs,cellSize,centered,style)){
+  for(const loop of cachedBoundaryRunLoops(runs,cellSize,centered,style,anchors)){
     const screenPoints=loop.map(point=>project(point,camera,w,h))
-    if(style==='exact')polygon(ctx,screenPoints);else smoothClosedPath(ctx,screenPoints)
+    if(style==='exact')polygon(ctx,screenPoints);else smoothClosedPath(ctx,screenPoints,loop.map(point=>anchors.points.has(pointKey(point))))
     if(style!=='exact'){ctx.fillStyle=`${color}32`;ctx.fill()}
     if(!selected&&style!=='exact'){ctx.strokeStyle=color;ctx.globalAlpha=.32;ctx.lineWidth=5.5;ctx.shadowColor=color;ctx.shadowBlur=8;ctx.stroke();ctx.globalAlpha=1}
     ctx.strokeStyle=selected?'#ffd195':`${color}f2`;ctx.lineWidth=selected?2.8:style==='exact'?1.4:2.1;ctx.shadowColor=selected?'rgba(255,209,149,.42)':`${color}88`;ctx.shadowBlur=selected?4:style==='exact'?0:2;ctx.stroke()
@@ -270,7 +442,8 @@ export function renderBattleMap(ctx:CanvasRenderingContext2D,w:number,h:number,c
   const startX=Math.floor(minX/step)*step,startY=Math.floor(minY/step)*step
   for(let x=startX;x<=maxX;x+=step){const a=project({x:x-.5,y:minY-.5},camera,w,h),b=project({x:x-.5,y:maxY+.5},camera,w,h);ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke()}
   for(let y=startY;y<=maxY;y+=step){const a=project({x:minX-.5,y:y-.5},camera,w,h),b=project({x:maxX+.5,y:y-.5},camera,w,h);ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke()}
-  for(const boundary of options.territoryBoundaries??[])drawTerritoryBoundary(ctx,camera,w,h,boundary,boundary.territoryId===options.territoryEditor?.territoryId)
+  const boundaryAnchorsForMap=boundaryAnchors(options.territoryBoundaries??[])
+  for(const boundary of options.territoryBoundaries??[])drawTerritoryBoundary(ctx,camera,w,h,boundary,boundary.territoryId===options.territoryEditor?.territoryId,boundaryAnchorsForMap)
   if(options.territoryEditor?.active)drawTerritoryCells(ctx,camera,w,h,options.territoryEditor.cells,options.territoryEditor.cellSize,'#f1b968',true,true)
   const visibleTerritories=options.hive?[]:TERRITORIES.filter(t=>t.x>=minX-7&&t.x<=maxX+7&&t.y>=minY-7&&t.y<=maxY+7)
   for(const territory of visibleTerritories){
