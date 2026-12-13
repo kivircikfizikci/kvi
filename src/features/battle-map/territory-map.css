@@ -68,6 +68,11 @@
 .territory-boundary-actions .btn:first-child { grid-column: 1 / -1; }
 .territory-boundary-actions .btn { min-height: 32px; height: 32px; padding: 0 8px; font-size: .67rem; }
 .territory-boundary-actions .btn svg { width: 13px; height: 13px; }
+.territory-ownership-action { margin-bottom: 6px; }
+.territory-ownership-action .btn { width: 100%; min-height: 32px; height: 32px; padding: 0 8px; font-size: .67rem; }
+.territory-ownership-action .btn svg { width: 13px; height: 13px; }
+.boundary-unlocked-actions { border-top: 1px solid #303a49; padding-top: 8px; }
+.map-toolbar .territory-boundary-toggle[aria-pressed='true'] { color: #ffd1b4; border-color: #a55e31; background: #352116; }
 .territory-boundary-help { margin: 0 0 9px; color: #9ca9b9; font-size: .65rem; line-height: 1.45; }
 .territory-cell-summary { margin-top: 9px; border: 1px solid #303a49; border-radius: 5px; padding: 8px; display: flex; align-items: center; gap: 8px; background: #0c121b; }
 .territory-cell-summary strong { color: #f2bd88; font-size: .88rem; }
