@@ -133,7 +133,7 @@ const tr: Messages = {
   'territory regions': 'territory bölgesi',
   'fixed coordinates and boundaries': 'sabit koordinatlar ve sınırlar',
   'Merchant Guilds': 'Tüccar Loncası',
-  '16×16 no-teleport zones · territory boundaries unchanged': '16×16 ışınlanma yasaklı alan · territory sınırları değişmez',
+  '16×16 trade zones · 5×5 buildings block teleport': '16×16 ticaret alanı · 5×5 bina alanına ışınlanılamaz',
   'Guild': 'Lonca',
   'Hive Planner': 'Kovan Planlayıcı',
   'Black Gold Battlefield': 'Black Gold Battlefield',

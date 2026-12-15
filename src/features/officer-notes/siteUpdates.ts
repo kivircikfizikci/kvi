@@ -2,7 +2,7 @@ export const siteUpdates = [
   {
     date: "2026-12-15",
     title: "Season 2 Game Map",
-    summary: "Season 2 adds its territory names and building artwork while preserving the measured Season 1 boundaries. Fourteen Merchant Guilds now appear as fixed 16×16 no-teleport structures outside territory ownership.",
+    summary: "Season 2 adds its territory names and full-color building artwork while preserving the measured Season 1 boundaries. Fourteen Merchant Guilds appear with 16×16 trade zones and permanent 5×5 building obstacles.",
   },
   {
     date: "2026-12-13",

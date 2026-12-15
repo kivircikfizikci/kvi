@@ -13,7 +13,8 @@ export interface MapSeasonStructure {
   level: 1 | 2 | 3
   x: number
   y: number
-  size: 16
+  size: 5
+  tradeAreaSize: 16
   assetKey: MapBuildingAssetKey
   blocksTeleport: true
 }
@@ -81,7 +82,8 @@ const merchantGuilds = (level: 1 | 2 | 3, points: Array<[number, number]>): MapS
     level,
     x,
     y,
-    size: 16,
+    size: 5,
+    tradeAreaSize: 16,
     assetKey: 'season2-merchant-guild',
     blocksTeleport: true,
   }))

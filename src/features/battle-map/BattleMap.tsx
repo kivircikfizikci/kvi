@@ -633,7 +633,7 @@ function GameMap({ hiveMode, canEdit, currentMember, publicViewer = false }: {
       <div className="territory-ownership-key"><i />Region color shows the occupying alliance · gray means neutral</div>
       {!!activeSeason.structures.length && <div className="season-structure-key">
         <i />
-        <span><strong>{activeSeason.structures.length} Merchant Guilds</strong><small>16×16 no-teleport zones · territory boundaries unchanged</small></span>
+        <span><strong>{activeSeason.structures.length} Merchant Guilds</strong><small>16×16 trade zones · 5×5 buildings block teleport</small></span>
       </div>}
       {canEdit && <section className="territory-boundary-editor">
         <div className="territory-boundary-title">

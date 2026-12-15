@@ -46,16 +46,14 @@ function imageContentBounds(image:HTMLImageElement){
   contentBoundsCache.set(image,bounds)
   return bounds
 }
-function drawBuildingSprite(ctx:CanvasRenderingContext2D,point:MapPoint,key:MapBuildingAssetKey,size:number,neutral=false){
+function drawBuildingSprite(ctx:CanvasRenderingContext2D,point:MapPoint,key:MapBuildingAssetKey,size:number){
   const image=mapBuildingImage(key)
   if(!image)return false
-  const content=imageContentBounds(image),left=point.x-size/2,top=point.y-size*.66
-  const cover=Math.max(size/content.width,size/content.height)
-  const sourceWidth=Math.min(content.width,size/cover),sourceHeight=Math.min(content.height,size/cover)
-  const sourceX=content.x+(content.width-sourceWidth)/2,sourceY=content.y+(content.height-sourceHeight)/2
+  const content=imageContentBounds(image),fit=Math.min(size/content.width,size/content.height)
+  const drawWidth=content.width*fit,drawHeight=content.height*fit
+  const left=point.x-drawWidth/2,top=point.y-drawHeight*.66
   ctx.save();ctx.shadowColor='rgba(0,0,0,.5)';ctx.shadowBlur=Math.max(3,size*.08);ctx.shadowOffsetY=Math.max(2,size*.05)
-  if(neutral)ctx.filter='grayscale(.72) saturate(.6)'
-  ctx.drawImage(image,sourceX,sourceY,sourceWidth,sourceHeight,left,top,size,size)
+  ctx.drawImage(image,content.x,content.y,content.width,content.height,left,top,drawWidth,drawHeight)
   ctx.restore();return true
 }
 function drawLevelGem(ctx:CanvasRenderingContext2D,left:number,top:number,size:number,text:string,fontSize?:number){
@@ -148,12 +146,12 @@ function iconZoomGrowth(zoom:number){
   return Math.pow(Math.max(zoom,MIN_SPRITE_ZOOM)/MIN_SPRITE_ZOOM,.55)
 }
 function territorySpriteWidth(territory:TerritoryPoint,zoom:number){
-  const factor=[0,1.25,1.4,1.55,1.7,1.85,2][territory.level]
-  return Math.min(180,ICON_BADGE_HEIGHT*levelBadgeScale(zoom)*factor*iconZoomGrowth(zoom))
+  void territory
+  return structureSpriteWidth(zoom)
 }
 function fixedSpriteWidth(type:'capital'|'armory'|'turret',zoom:number){
-  const factor=type==='capital'?2.2:type==='armory'?1.15:.75
-  const maximum=type==='capital'?240:type==='armory'?140:56
+  const factor=type==='capital'?2.2:type==='armory'?2:.75
+  const maximum=type==='capital'?240:type==='armory'?190:56
   return Math.min(maximum,ICON_BADGE_HEIGHT*levelBadgeScale(zoom)*factor*iconZoomGrowth(zoom))
 }
 function structureSpriteWidth(zoom:number){
@@ -532,13 +530,14 @@ export function renderBattleMap(ctx:CanvasRenderingContext2D,w:number,h:number,c
   const visibleTerritories=options.hive?[]:territories.filter(t=>t.x>=minX-7&&t.x<=maxX+7&&t.y>=minY-7&&t.y<=maxY+7)
   const visibleStructures=options.hive?[]:(options.structures??[]).filter(structure=>structure.x>=minX-20&&structure.x<=maxX+20&&structure.y>=minY-20&&structure.y<=maxY+20)
   if(camera.zoom>=MIN_SPRITE_ZOOM)for(const structure of visibleStructures){
-    const blocked=centeredSquareFootprint(structure)
-    ctx.save();ctx.setLineDash([5,4]);area(ctx,camera,w,h,blocked.minX,blocked.maxX,blocked.minY,blocked.maxY,'rgba(220,151,63,.07)','rgba(236,180,93,.38)');ctx.restore()
+    const tradeArea=centeredSquareFootprint({...structure,size:structure.tradeAreaSize}),blocked=centeredSquareFootprint(structure)
+    ctx.save();ctx.setLineDash([5,4]);area(ctx,camera,w,h,tradeArea.minX,tradeArea.maxX,tradeArea.minY,tradeArea.maxY,'rgba(220,151,63,.045)','rgba(236,180,93,.28)');ctx.restore()
+    area(ctx,camera,w,h,blocked.minX,blocked.maxX,blocked.minY,blocked.maxY,'rgba(220,151,63,.12)','rgba(255,203,119,.62)')
   }
   for(const territory of visibleTerritories){
     const p=project(territory,camera,w,h),boundary=options.territoryBoundaries?.find(item=>item.territoryId===territory.id)
     const width=territorySpriteWidth(territory,camera.zoom)
-    if(camera.zoom>=MIN_SPRITE_ZOOM&&!drawBuildingSprite(ctx,p,territoryAssetKey(territory),width,!boundary?.owner))territoryMarker(ctx,p,territory,camera.zoom,boundary?.owner?.color)
+    if(camera.zoom>=MIN_SPRITE_ZOOM&&!drawBuildingSprite(ctx,p,territoryAssetKey(territory),width))territoryMarker(ctx,p,territory,camera.zoom,boundary?.owner?.color)
   }
   for(const structure of visibleStructures){
     if(camera.zoom<MIN_SPRITE_ZOOM)continue
@@ -599,10 +598,10 @@ export function renderBattleMap(ctx:CanvasRenderingContext2D,w:number,h:number,c
   else if(camera.zoom<.055)for(const territory of visibleTerritories){const p=project(territory,camera,w,h),boundary=options.territoryBoundaries?.find(item=>item.territoryId===territory.id);drawCompactTerritoryBadge(ctx,p,territory,boundary,camera.zoom,Boolean(options.exportMode))}
   else for(const territory of visibleTerritories){const p=project(territory,camera,w,h),boundary=options.territoryBoundaries?.find(item=>item.territoryId===territory.id),width=territorySpriteWidth(territory,camera.zoom);drawTerritoryLabel(ctx,{x:p.x,y:p.y+width*.28},territory,boundary,camera.zoom,Boolean(options.exportMode))}
   for(const structure of visibleStructures){
-    const p=project(structure,camera,w,h),width=structureSpriteWidth(camera.zoom),badge=`M${structure.level}`
+    const p=project(structure,camera,w,h),width=structureSpriteWidth(camera.zoom),badge=String(structure.level)
     if(camera.zoom<MIN_SPRITE_ZOOM)drawLevelGemOnly(ctx,p,badge,camera.zoom)
-    else if(camera.zoom<.055)drawBandBadge(ctx,{x:p.x,y:p.y+width*.25},badge,'Guild','#d99b43','#ffe2a2',camera.zoom)
-    else drawPlaceLabel(ctx,{x:p.x,y:p.y+width*.28},badge,`Lv.${structure.level} Merchant Guild`,undefined,'#d99b43','#ffe2a2',camera.zoom)
+    else if(camera.zoom<.055)drawBandBadge(ctx,{x:p.x,y:p.y+width*.25},badge,'Merchant Guild','#d99b43','#ffe2a2',camera.zoom)
+    else drawPlaceLabel(ctx,{x:p.x,y:p.y+width*.28},badge,'Merchant Guild',undefined,'#d99b43','#ffe2a2',camera.zoom)
   }
   for (const t of sortedTowers) {
     if (options.hive ? !showHiveLabels && t.id !== options.selectedId : !showPlayerDetails) continue

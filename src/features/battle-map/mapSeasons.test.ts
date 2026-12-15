@@ -27,12 +27,12 @@ describe('Game Map seasons', () => {
     ]))
   })
 
-  it('stores all 16 by 16 Merchant Guild no-teleport zones outside territory ownership', () => {
+  it('stores 16 by 16 Merchant Guild trade zones with permanent 5 by 5 building obstacles', () => {
     expect(SEASON_2_MERCHANT_GUILDS).toHaveLength(14)
     expect(SEASON_2_MERCHANT_GUILDS.filter(guild => guild.level === 1)).toHaveLength(7)
     expect(SEASON_2_MERCHANT_GUILDS.filter(guild => guild.level === 2)).toHaveLength(4)
     expect(SEASON_2_MERCHANT_GUILDS.filter(guild => guild.level === 3)).toHaveLength(3)
-    expect(SEASON_2_MERCHANT_GUILDS).toContainEqual(expect.objectContaining({ x: 535, y: 748, size: 16, blocksTeleport: true }))
+    expect(SEASON_2_MERCHANT_GUILDS).toContainEqual(expect.objectContaining({ x: 535, y: 748, size: 5, tradeAreaSize: 16, blocksTeleport: true }))
     expect(SEASON_2_MERCHANT_GUILDS.every(guild => guild.assetKey === 'season2-merchant-guild')).toBe(true)
   })
 
