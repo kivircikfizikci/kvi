@@ -8,6 +8,7 @@ export const TILE_HEIGHT = 40
 export interface MapPoint { x: number; y: number }
 export interface Camera { x: number; y: number; zoom: number }
 export interface FixedBuilding extends MapPoint { id: string; name: string; type: 'capital'|'turret'|'armory'; size: number }
+export interface PlacementObstacle extends MapPoint { name: string; size: number }
 export type TerritoryLevel=1|2|3|4|5|6
 export interface TerritoryPoint extends MapPoint { id:string; name:string; level:TerritoryLevel }
 
@@ -94,17 +95,22 @@ export function towerAtScreenPoint(towers:MapTower[],sx:number,sy:number,camera:
 
 export interface Rect{minX:number;maxX:number;minY:number;maxY:number}
 const footprint=(x:number,y:number,size:number):Rect=>{const half=(size-1)/2;return{minX:x-half,maxX:x+half,minY:y-half,maxY:y+half}}
+export function centeredSquareFootprint(building:PlacementObstacle):Rect{
+  const minX=building.x-Math.floor(building.size/2),minY=building.y-Math.floor(building.size/2)
+  return{minX,maxX:minX+building.size-1,minY,maxY:minY+building.size-1}
+}
 export const overlaps=(a:Rect,b:Rect)=>a.minX<=b.maxX&&a.maxX>=b.minX&&a.minY<=b.maxY&&a.maxY>=b.minY
 export function fixedBuildingFootprint(building:FixedBuilding):Rect{
   if(building.type==='turret')return{minX:building.x-1,maxX:building.x,minY:building.y-1,maxY:building.y}
   if(building.type==='armory')return footprint(building.x,building.y-2,building.size)
   return footprint(building.x,building.y,building.size)
 }
-export function validateTowerPosition(x:number,y:number,towers:MapTower[],ignoreId?:string):string|null{
+export function validateTowerPosition(x:number,y:number,towers:MapTower[],ignoreId?:string,seasonObstacles:PlacementObstacle[]=[]):string|null{
   if(!Number.isInteger(x)||!Number.isInteger(y)||x<1||x>998||y<1||y>998)return'Tower center must stay between X:1–998 and Y:1–998.'
   const area=footprint(x,y,3)
   if(overlaps(area,CAPITAL_BLOCKED))return'This 3×3 area overlaps the Capital no-teleport zone.'
   for(const building of [...TURRETS,...ARMORIES])if(overlaps(area,fixedBuildingFootprint(building)))return`This area overlaps ${building.name}.`
+  for(const obstacle of seasonObstacles)if(overlaps(area,centeredSquareFootprint(obstacle)))return`This area overlaps the ${obstacle.name} no-teleport zone.`
   for(const tower of towers)if(tower.id!==ignoreId&&overlaps(area,footprint(tower.x,tower.y,3)))return`This area overlaps ${tower.name}.`
   return null
 }

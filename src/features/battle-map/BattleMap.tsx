@@ -219,6 +219,8 @@ function GameMap({ hiveMode, canEdit, currentMember, publicViewer = false }: {
     renderBattleMap(ctx, size.width, size.height, camera, visibleTowers, {
       selectedId: selected, pointer: !hiveMode && boundaryEditingEnabled && boundaryMode !== 'idle' ? pointer : undefined,
       territories: !hiveMode ? territories : undefined,
+      structures: !hiveMode ? activeSeason.structures : undefined,
+      fixedBuildingAssets: !hiveMode ? activeSeason.fixedBuildingAssets : undefined,
       territoryBoundaries: !hiveMode ? boundaries : undefined,
       territoryEditor: !hiveMode && isKviBoundaryAdmin && boundaryEditingEnabled ? {
         territoryId: boundaryTerritoryId, cells: boundaryDraft, cellSize: boundaryCellSize, active: boundaryMode !== 'idle',
@@ -229,7 +231,7 @@ function GameMap({ hiveMode, canEdit, currentMember, publicViewer = false }: {
         editing: hive.mode === 'edit-area',
       } : undefined,
     })
-  }, [size, camera, visibleTowers, selected, hiveMode, bounds, chamber, preview, chamberPreview, hive.mode, hive.settings, showPower, boundaries, boundaryMode, boundaryDraft, boundaryCellSize, boundaryTerritoryId, pointer, isKviBoundaryAdmin, boundaryEditingEnabled, buildingAssetRevision, territories])
+  }, [size, camera, visibleTowers, selected, hiveMode, bounds, chamber, preview, chamberPreview, hive.mode, hive.settings, showPower, boundaries, boundaryMode, boundaryDraft, boundaryCellSize, boundaryTerritoryId, pointer, isKviBoundaryAdmin, boundaryEditingEnabled, buildingAssetRevision, territories, activeSeason])
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -592,10 +594,12 @@ function GameMap({ hiveMode, canEdit, currentMember, publicViewer = false }: {
     canvas.height = 1200
     const ctx = canvas.getContext('2d')
     if (!ctx) return
-    const view = hiveMode ? fitHive(bounds, canvas.width, canvas.height) : exportCamera(towers, canvas.width, canvas.height, territories)
+    const view = hiveMode ? fitHive(bounds, canvas.width, canvas.height) : exportCamera([...towers, ...activeSeason.structures], canvas.width, canvas.height, territories)
     renderBattleMap(ctx, canvas.width, canvas.height, view, visibleTowers, {
       exportMode: true, territoryBoundaries: hiveMode ? undefined : boundaries,
       territories: hiveMode ? undefined : territories,
+      structures: hiveMode ? undefined : activeSeason.structures,
+      fixedBuildingAssets: hiveMode ? undefined : activeSeason.fixedBuildingAssets,
       hive: hiveMode ? { bounds, chamber, showPower } : undefined,
     })
     canvas.toBlob(blob => {
@@ -627,6 +631,10 @@ function GameMap({ hiveMode, canEdit, currentMember, publicViewer = false }: {
         {seasonLegend.map(item => <span key={item.level}><i className={`level-${item.level}`} />Level {item.level} · {item.names}</span>)}
       </div>
       <div className="territory-ownership-key"><i />Region color shows the occupying alliance · gray means neutral</div>
+      {!!activeSeason.structures.length && <div className="season-structure-key">
+        <i />
+        <span><strong>{activeSeason.structures.length} Merchant Guilds</strong><small>16×16 no-teleport zones · territory boundaries unchanged</small></span>
+      </div>}
       {canEdit && <section className="territory-boundary-editor">
         <div className="territory-boundary-title">
           <span><Pencil />Territory Control</span>

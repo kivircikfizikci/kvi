@@ -1,5 +1,10 @@
 export const siteUpdates = [
   {
+    date: "2026-12-15",
+    title: "Season 2 Game Map",
+    summary: "Season 2 adds its territory names and building artwork while preserving the measured Season 1 boundaries. Fourteen Merchant Guilds now appear as fixed 16×16 no-teleport structures outside territory ownership.",
+  },
+  {
     date: "2026-12-13",
     title: "Season 1 Game Map archive",
     summary: "Season 1 now preserves all 86 territory names, coordinates, building images and measured boundaries. The season selector supports future map sets, and visitors can open the public Season 1 map without signing in.",

@@ -4,6 +4,10 @@ export type MapBuildingAssetKey =
   | 'capital' | 'armory' | 'turret'
   | 'village' | 'town' | 'chemical-plant' | 'energy-center' | 'military-base'
   | 'tower-city' | 'free-city' | 'harbour-city'
+  | 'season2-capital' | 'season2-oasis-town' | 'season2-statue-village'
+  | 'season2-obsidian-outpost' | 'season2-sand-fortress' | 'season2-eagle-altar'
+  | 'season2-temple-anubis' | 'season2-sphinx-hall' | 'season2-temple-ra'
+  | 'season2-merchant-guild'
 
 const assetPaths: Record<MapBuildingAssetKey, string> = {
   capital: 'capital.png',
@@ -17,6 +21,16 @@ const assetPaths: Record<MapBuildingAssetKey, string> = {
   'tower-city': 'tower-city.png',
   'free-city': 'free-city.png',
   'harbour-city': 'harbour-city.png',
+  'season2-capital': 'season2-capital.png',
+  'season2-oasis-town': 'season2-oasis-town.png',
+  'season2-statue-village': 'season2-statue-village.png',
+  'season2-obsidian-outpost': 'season2-obsidian-outpost.png',
+  'season2-sand-fortress': 'season2-sand-fortress.png',
+  'season2-eagle-altar': 'season2-eagle-altar.png',
+  'season2-temple-anubis': 'season2-temple-anubis.png',
+  'season2-sphinx-hall': 'season2-sphinx-hall.png',
+  'season2-temple-ra': 'season2-temple-ra.png',
+  'season2-merchant-guild': 'season2-merchant-guild.png',
 }
 
 const images = new Map<MapBuildingAssetKey, HTMLImageElement>()

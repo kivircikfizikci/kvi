@@ -53,6 +53,11 @@
 .territory-map-key .level-6 { background: #70a8f0; transform: rotate(45deg); }
 .territory-ownership-key { display: flex; align-items: center; gap: 7px; padding: 8px 16px; border-bottom: 1px solid var(--line); color: #8f9bad; font-size: .64rem; }
 .territory-ownership-key i { width: 12px; height: 12px; border: 1px solid #c9d0d8; border-radius: 3px; background: #929aa4; }
+.season-structure-key { display: flex; align-items: center; gap: 9px; padding: 9px 16px; border-bottom: 1px solid var(--line); color: #9aa6b7; background: #151922; }
+.season-structure-key > i { width: 13px; height: 13px; flex: 0 0 auto; border: 1px dashed #ecb45d; border-radius: 3px; background: #dc973f18; }
+.season-structure-key span,.season-structure-key strong,.season-structure-key small { display: block; }
+.season-structure-key strong { color: #e9b86f; font-size: .68rem; }
+.season-structure-key small { margin-top: 2px; color: #7e8b9d; font-size: .61rem; }
 
 .territory-boundary-editor {
   padding: 12px;
