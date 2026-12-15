@@ -559,7 +559,7 @@ export function renderBattleMap(ctx:CanvasRenderingContext2D,w:number,h:number,c
   }
   for(const t of visibleTowers){area(ctx,camera,w,h,t.x-1,t.x+1,t.y-1,t.y+1,t.id===options.selectedId?'rgba(87,180,255,.3)':'rgba(74,146,210,.18)',t.id===options.selectedId?'#7dd3fc':t.color)}
   const scale=Math.max(.72,Math.min(1.35,camera.zoom*5))
-  const fixed=[...ARMORIES,...TURRETS,CAPITAL].sort((a,b)=>b.y-a.y||a.x-b.x)
+  const fixed=(options.exportMode?[...TURRETS,CAPITAL]:[...ARMORIES,...TURRETS,CAPITAL]).sort((a,b)=>b.y-a.y||a.x-b.x)
   for(const b of fixed){
     const footprint=b.type==='turret'?fixedBuildingFootprint(b):null,point=footprint?{x:(footprint.minX+footprint.maxX)/2,y:(footprint.minY+footprint.maxY)/2}:b,p=project(point,camera,w,h)
     const color=b.type==='capital'?'#d9a52e':b.type==='turret'?'#b76b2d':'#5e7f99',width=fixedSpriteWidth(b.type,camera.zoom)
