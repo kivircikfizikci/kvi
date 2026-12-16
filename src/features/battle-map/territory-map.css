@@ -59,6 +59,22 @@
 .season-structure-key strong { color: #e9b86f; font-size: .68rem; }
 .season-structure-key small { margin-top: 2px; color: #7e8b9d; font-size: .61rem; }
 
+.territory-income-panel { border-bottom: 1px solid var(--line); background: #0f151f; }
+.territory-income-panel > header { display: flex; align-items: center; gap: 9px; padding: 11px 16px; border-bottom: 1px solid #273140; }
+.territory-income-panel > header > svg { width: 17px; color: #f4bd55; }
+.territory-income-panel > header span,.territory-income-panel > header strong,.territory-income-panel > header small { display: block; }
+.territory-income-panel > header strong { color: #f4d496; font-size: .73rem; }
+.territory-income-panel > header small { margin-top: 2px; color: #7f8c9e; font-size: .61rem; }
+.territory-income-list { max-height: 260px; overflow: auto; padding: 5px 9px; }
+.territory-income-row { display: grid; grid-template-columns: 9px minmax(0,1fr) auto; align-items: center; gap: 8px; padding: 7px; border-bottom: 1px solid #202936; }
+.territory-income-row:last-child { border-bottom: 0; }
+.territory-income-row > i { width: 8px; height: 24px; border-radius: 3px; }
+.territory-income-row span,.territory-income-row strong,.territory-income-row small { display: block; min-width: 0; }
+.territory-income-row strong { overflow: hidden; color: #dce4ed; font-size: .66rem; text-overflow: ellipsis; white-space: nowrap; }
+.territory-income-row small { margin-top: 2px; color: #748295; font-size: .58rem; }
+.territory-income-row > b { color: #f0bd63; font-size: .67rem; white-space: nowrap; }
+.territory-income-empty { padding: 12px 7px; color: #758296; font-size: .64rem; text-align: center; }
+
 .territory-boundary-editor {
   padding: 12px;
   border-bottom: 1px solid var(--line);
@@ -93,6 +109,8 @@
 .territory-ownership-action .btn { width: 100%; min-height: 32px; height: 32px; padding: 0 8px; font-size: .67rem; }
 .territory-ownership-action .btn svg { width: 13px; height: 13px; }
 .boundary-unlocked-actions { border-top: 1px solid #303a49; padding-top: 8px; }
+.boundary-unlocked-actions .territory-reset-ownership { grid-column: 1 / -1; color: #ffb4b4; border-color: #6b3439; background: #29171b; }
+.territory-reset-note { grid-column: 1 / -1; margin: 0; color: #7f8c9e; font-size: .6rem; line-height: 1.4; }
 .map-toolbar .territory-boundary-toggle[aria-pressed='true'] { color: #ffd1b4; border-color: #a55e31; background: #352116; }
 .territory-boundary-help { margin: 0 0 9px; color: #9ca9b9; font-size: .65rem; line-height: 1.45; }
 .territory-cell-summary { margin-top: 9px; border: 1px solid #303a49; border-radius: 5px; padding: 8px; display: flex; align-items: center; gap: 8px; background: #0c121b; }

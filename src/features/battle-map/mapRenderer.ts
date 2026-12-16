@@ -16,6 +16,8 @@ interface RenderOptions {
   territories?: TerritoryPoint[]
   structures?: MapSeasonStructure[]
   fixedBuildingAssets?: { capital?: MapBuildingAssetKey }
+  capitalOwner?: TerritoryBoundary['owner']
+  goldSandRates?: Record<number, number>
   territoryBoundaries?: TerritoryBoundary[]
   territoryEditor?: { territoryId: string; cells: MapPoint[]; cellSize: number; active: boolean }
   hive?: { bounds: Rect; chamber: MapPoint; preview?: HiveAreaChange; chamberPreview?: MapPoint; invalidChamber?: boolean; editing?: boolean; showPower?: boolean }
@@ -123,22 +125,25 @@ function drawCompactTerritoryBadge(ctx:CanvasRenderingContext2D,point:MapPoint,t
   const label=owner?(tagOnly&&owner.tag?`[${owner.tag}]`:`${owner.tag?`[${owner.tag}] `:''}${owner.name}`):city
   drawBandBadge(ctx,point,String(territory.level),label,owner?.color??'#9c744c',owner?'#ff8b76':'#f4eee5',zoom)
 }
-function drawTerritoryLabel(ctx:CanvasRenderingContext2D,point:MapPoint,territory:TerritoryPoint,boundary:TerritoryBoundary|undefined,zoom:number,tagOnly=false){
+function drawTerritoryLabel(ctx:CanvasRenderingContext2D,point:MapPoint,territory:TerritoryPoint,boundary:TerritoryBoundary|undefined,zoom:number,tagOnly=false,goldSandRate?:number){
   const city=territoryDisplayName(territory),owner=boundary?.owner,compact=zoom<.13
   const ownerPrefix=owner?.tag?`[${owner.tag}] `:''
   const title=owner?(tagOnly&&owner.tag?`[${owner.tag}]`:compact?`${ownerPrefix}${city}`:`${ownerPrefix}${owner.name}`):city
-  const subtitle=owner&&(!compact||tagOnly)?city:undefined
+  const income=goldSandRate?`+${goldSandRate.toLocaleString()} Gold Sand/h`:undefined
+  const subtitle=owner&&(!compact||tagOnly)?`${city}${income?` · ${income}`:''}`:income
   drawPlaceLabel(ctx,point,String(territory.level),title,subtitle,owner?.color??'#d7983f',owner?'#ff765e':'#f5f0e8',zoom)
 }
-function drawFixedBuildingLabel(ctx:CanvasRenderingContext2D,point:MapPoint,name:string,type:'capital'|'armory',accent:string,zoom:number,exportMode=false){
+function drawFixedBuildingLabel(ctx:CanvasRenderingContext2D,point:MapPoint,name:string,type:'capital'|'armory',accent:string,zoom:number,exportMode=false,owner?:TerritoryBoundary['owner']){
   if(type==='armory'){
     if(exportMode||zoom<.045)return
     drawNameLabel(ctx,point,name,accent,zoom)
     return
   }
   if(zoom<MIN_SPRITE_ZOOM&&!exportMode){drawLevelGemOnly(ctx,point,'7',zoom);return}
-  if(zoom<.055)drawBandBadge(ctx,point,'7',name,accent,'#f4eee5',zoom)
-  else drawPlaceLabel(ctx,point,'7',name,undefined,accent,'#f5f0e8',zoom)
+  const tag=owner?.tag?`[${owner.tag}]`:undefined
+  if(zoom<.055)drawBandBadge(ctx,point,'7',tag??name,owner?.color??accent,'#f4eee5',zoom)
+  else drawPlaceLabel(ctx,point,'7',owner?(exportMode&&tag?tag:`${tag??''} ${owner.name}`.trim()):name,
+    owner?'Capital · +1,500 Gold Sand/h':undefined,owner?.color??accent,'#f5f0e8',zoom)
 }
 const MIN_SPRITE_ZOOM=.025
 const ICON_BADGE_HEIGHT=18
@@ -511,7 +516,7 @@ export function renderBattleMap(ctx:CanvasRenderingContext2D,w:number,h:number,c
   const gradient=ctx.createLinearGradient(0,0,0,h);gradient.addColorStop(0,'#2a2524');gradient.addColorStop(1,'#17191d');ctx.fillStyle=gradient;ctx.fillRect(0,0,w,h)
   polygon(ctx, SHIELD_ZONE_OUTLINE.map(point => project(point, camera, w, h)))
   ctx.fillStyle = 'rgba(164,173,182,.18)'
-  ctx.strokeStyle = 'rgba(195,204,213,.62)'
+  ctx.strokeStyle = options.capitalOwner ? `${options.capitalOwner.color}b8` : 'rgba(195,204,213,.62)'
   ctx.lineWidth = 1.5
   ctx.fill()
   ctx.stroke()
@@ -565,7 +570,7 @@ export function renderBattleMap(ctx:CanvasRenderingContext2D,w:number,h:number,c
     const color=b.type==='capital'?'#d9a52e':b.type==='turret'?'#b76b2d':'#5e7f99',width=fixedSpriteWidth(b.type,camera.zoom)
     const assetKey=b.type==='capital'?(options.fixedBuildingAssets?.capital??'capital'):b.type
     if(camera.zoom>=MIN_SPRITE_ZOOM&&!drawBuildingSprite(ctx,p,assetKey,width))marker(ctx,p.x,p.y,b.type,color,scale)
-    if(b.type!=='turret')drawFixedBuildingLabel(ctx,{x:p.x,y:p.y+width*.34},b.name,b.type,color,camera.zoom,Boolean(options.exportMode))
+    if(b.type!=='turret')drawFixedBuildingLabel(ctx,{x:p.x,y:p.y+width*.34},b.name,b.type,color,camera.zoom,Boolean(options.exportMode),b.type==='capital'?options.capitalOwner:undefined)
   }
   const sortedTowers=[...visibleTowers].sort((a,b)=>b.y-a.y||a.x-b.x),showPlayerDetails=camera.zoom>=.12||Boolean(options.exportMode)
   const showHiveLabels = Boolean(options.hive && camera.zoom >= .38)
@@ -596,7 +601,7 @@ export function renderBattleMap(ctx:CanvasRenderingContext2D,w:number,h:number,c
   if(camera.zoom>=.045&&!options.exportMode)for(const turret of TURRETS){const footprint=fixedBuildingFootprint(turret),p=project({x:(footprint.minX+footprint.maxX)/2,y:(footprint.minY+footprint.maxY)/2},camera,w,h);drawNameLabel(ctx,p,turret.name,'#b76b2d',camera.zoom)}
   if(camera.zoom<MIN_SPRITE_ZOOM)for(const territory of visibleTerritories){const p=project(territory,camera,w,h),boundary=options.territoryBoundaries?.find(item=>item.territoryId===territory.id);drawLowZoomTerritoryBadge(ctx,p,territory,boundary,camera.zoom)}
   else if(camera.zoom<.055)for(const territory of visibleTerritories){const p=project(territory,camera,w,h),boundary=options.territoryBoundaries?.find(item=>item.territoryId===territory.id);drawCompactTerritoryBadge(ctx,p,territory,boundary,camera.zoom,Boolean(options.exportMode))}
-  else for(const territory of visibleTerritories){const p=project(territory,camera,w,h),boundary=options.territoryBoundaries?.find(item=>item.territoryId===territory.id),width=territorySpriteWidth(territory,camera.zoom);drawTerritoryLabel(ctx,{x:p.x,y:p.y+width*.28},territory,boundary,camera.zoom,Boolean(options.exportMode))}
+  else for(const territory of visibleTerritories){const p=project(territory,camera,w,h),boundary=options.territoryBoundaries?.find(item=>item.territoryId===territory.id),width=territorySpriteWidth(territory,camera.zoom);drawTerritoryLabel(ctx,{x:p.x,y:p.y+width*.28},territory,boundary,camera.zoom,Boolean(options.exportMode),options.goldSandRates?.[territory.level])}
   for(const structure of visibleStructures){
     const p=project(structure,camera,w,h),width=structureSpriteWidth(camera.zoom),badge=String(structure.level)
     if(camera.zoom<MIN_SPRITE_ZOOM)drawLevelGemOnly(ctx,p,badge,camera.zoom)

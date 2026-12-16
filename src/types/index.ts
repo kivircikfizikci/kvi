@@ -94,6 +94,9 @@ export interface TerritoryBoundary {
 export interface StoredTerritoryBoundaryPlan {
   id: "primary";
   boundaries: TerritoryBoundary[];
+  ownershipSeasonId?: string;
+  ownershipStatus?: "generated" | "reset";
+  capitalOwner?: TerritoryBoundary["owner"];
   updatedAt: string;
 }
 export type HiveLayout = "compact" | "cross" | "lanes" | "winged" | "rings";

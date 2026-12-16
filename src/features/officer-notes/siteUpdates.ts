@@ -1,5 +1,10 @@
 export const siteUpdates = [
   {
+    date: "2026-12-16",
+    title: "Season 2 territory economy",
+    summary: "Game Map now assigns ranked alliances up to six territories, preserves Level 6 ownership, tracks Gold Sand income per hour and keeps the Capital bonus separate. Boundary editing also includes optimize and ownership reset controls.",
+  },
+  {
     date: "2026-12-15",
     title: "Season 2 Game Map",
     summary: "Season 2 adds its territory names and full-color building artwork while preserving the measured Season 1 boundaries. Fourteen Merchant Guilds appear with 16×16 trade zones and permanent 5×5 building obstacles.",

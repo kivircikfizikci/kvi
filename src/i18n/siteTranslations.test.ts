@@ -25,5 +25,7 @@ describe('site translations', () => {
     expect(translateSiteText('Hold West Oil Refinery', 'tr')).toBe('West Oil Refinery konumunu tut')
     expect(translateSiteText('25:00 remaining', 'tr')).toBe('25:00 kaldı')
     expect(translateSiteText('Group C', 'tr')).toBe('Grup C')
+    expect(translateSiteText('12,300 / hour across occupied sites', 'tr')).toContain('12,300')
+    expect(translateSiteText('6/6 territories · Capital', 'tr')).toBe('6/6 bölge · Capital')
   })
 })
