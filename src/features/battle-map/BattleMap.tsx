@@ -728,6 +728,7 @@ function GameMap({ hiveMode, canEdit, currentMember, publicViewer = false }: {
           <Button variant="secondary" disabled={!hasSavedBoundary} onClick={() => void deleteBoundary()}><Trash2 />Delete</Button>
           {activeSeason.id === 'season-2' && <Button className="territory-reset-ownership" variant="secondary" onClick={() => void resetOwnership()}><RotateCcw />Reset territory ownership</Button>}
           {activeSeason.id === 'season-2' && <p className="territory-reset-note">Automatic plans use up to 6 territories. Manual technology expansion can assign a 7th territory.</p>}
+          {activeSeason.id === 'season-2' && <p className="territory-reset-note">Capture routes start at Level 1. Low-level territories may be released after higher levels unlock.</p>}
           {activeSeason.id === 'season-2' && <p className="territory-reset-note">Reset clears Levels 1–5. Level 6 territories and the Capital stay fixed.</p>}
         </div> : <>
           <p className="territory-boundary-help">Left-click or drag to add cells. Right-click or drag to erase. Hold Shift with either mouse button to fill or erase a rectangle. Middle-drag pans the map.</p>

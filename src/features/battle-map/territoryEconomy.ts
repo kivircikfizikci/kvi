@@ -12,7 +12,7 @@ export const TERRITORY_GOLD_SAND_PER_HOUR: Record<number, number> = {
 }
 
 export const MAX_TERRITORIES_PER_ALLIANCE = 6
-export const TERRITORY_STRATEGY_VERSION = 2
+export const TERRITORY_STRATEGY_VERSION = 3
 
 export type TerritoryOwner = NonNullable<TerritoryBoundary['owner']>
 
@@ -103,52 +103,75 @@ function pathValue(path: string[], territories: Map<string, TerritoryPoint>) {
   return path.reduce((sum, id) => sum + (TERRITORY_GOLD_SAND_PER_HOUR[territories.get(id)?.level ?? 0] ?? 0), 0)
 }
 
-function betterPath(a: string[], b: string[], territories: Map<string, TerritoryPoint>) {
+function betterCluster(a: string[], b: string[], territories: Map<string, TerritoryPoint>) {
   return pathValue(a, territories) !== pathValue(b, territories)
     ? pathValue(a, territories) > pathValue(b, territories) ? a : b
-    : a.length >= b.length ? a : b
+    : a.length !== b.length ? a.length > b.length ? a : b
+      : a.join('|').localeCompare(b.join('|')) <= 0 ? a : b
 }
 
-function progressionPath(
-  path: string[],
-  nextLevel: number,
+type ProgressionRoute = { path: string[]; anchorId: string; unlockedLevel: number }
+
+function progressionRoutes(
   available: Set<string>,
   graph: Map<string, Set<string>>,
   territories: Map<string, TerritoryPoint>,
   finalLevel = 6,
-): string[] {
-  if (nextLevel < 1 || nextLevel > finalLevel) return path
-  let best = path
-  for (const candidateId of available) {
-    if (path.includes(candidateId) || territories.get(candidateId)?.level !== nextLevel) continue
-    if (!path.some(territoryId => graph.get(territoryId)?.has(candidateId))) continue
-    const candidatePath = progressionPath([...path, candidateId], nextLevel + 1, available, graph, territories, finalLevel)
-    best = betterPath(best, candidatePath, territories)
+) {
+  const routes: ProgressionRoute[] = []
+  const visited = new Set<string>()
+  const visit = (path: string[], nextLevel: number) => {
+    const pathKey = path.join('|')
+    if (visited.has(pathKey)) return
+    visited.add(pathKey)
+    const anchorId = path[path.length - 1]
+    const unlockedLevel = territories.get(anchorId)?.level ?? 0
+    routes.push({ path, anchorId, unlockedLevel })
+    if (nextLevel > finalLevel) return
+    for (const candidateId of available) {
+      if (path.includes(candidateId) || territories.get(candidateId)?.level !== nextLevel) continue
+      if (!path.some(territoryId => graph.get(territoryId)?.has(candidateId))) continue
+      visit([...path, candidateId], nextLevel + 1)
+    }
   }
-  return best
+  for (const startId of available) if (territories.get(startId)?.level === 1) visit([startId], 2)
+  return routes
 }
 
-function progressionToFixedLevelSix(
-  targetId: string,
-  available: Set<string>,
+function bestConnectedCluster(
+  anchors: string[],
+  pool: Set<string>,
+  unlockedLevel: number,
   graph: Map<string, Set<string>>,
   territories: Map<string, TerritoryPoint>,
 ) {
-  let best: string[] = []
-  for (const startId of available) {
-    if (territories.get(startId)?.level !== 1) continue
-    const path = progressionPath([startId], 2, available, graph, territories, 5)
-    if (path.length !== 5 || !path.some(territoryId => graph.get(territoryId)?.has(targetId))) continue
-    best = betterPath(best, path, territories)
+  const start = [...new Set(anchors)].sort()
+  if (!start.length || start.length > MAX_TERRITORIES_PER_ALLIANCE) return []
+  const allowed = new Set([...pool].filter(id => (territories.get(id)?.level ?? 0) <= unlockedLevel))
+  for (const anchor of start) allowed.add(anchor)
+  let states = new Map([[start.join('|'), start]])
+  let best = start
+  while (states.size && best.length < MAX_TERRITORIES_PER_ALLIANCE) {
+    const next = new Map<string, string[]>()
+    for (const state of states.values()) {
+      for (const territoryId of state) {
+        for (const candidateId of graph.get(territoryId) ?? []) {
+          if (!allowed.has(candidateId) || state.includes(candidateId)) continue
+          const candidate = [...state, candidateId].sort()
+          next.set(candidate.join('|'), candidate)
+          best = betterCluster(best, candidate, territories)
+        }
+      }
+    }
+    states = next
   }
   return best
 }
 
 /**
- * Keeps every occupied Level 6 territory fixed. Its owner receives a connected
- * Level 1 through Level 6 route. Other ranked alliances start at Level 1 and can only
- * progress through adjacent 2→3→4→5→6 sites. Remaining capacity may be filled
- * with any adjacent site no more than one level above the alliance's progress.
+ * Capture access is proven with a connected Level 1 through unlocked-level route.
+ * The final six-site cluster then maximizes Gold Sand while staying connected;
+ * temporary low-level route sites may be released after higher levels are unlocked.
  */
 export function optimizeTerritoryOwnership(
   territories: TerritoryPoint[],
@@ -178,9 +201,9 @@ export function optimizeTerritoryOwnership(
   const fixedOwners = [...owners.entries()].sort((a, b) =>
     (rankingByOwner.get(a[0]) ?? Number.MAX_SAFE_INTEGER) - (rankingByOwner.get(b[0]) ?? Number.MAX_SAFE_INTEGER))
 
-  const assignPath = (key: string, owner: TerritoryOwner, path: string[]) => {
+  const assignCluster = (key: string, owner: TerritoryOwner, cluster: string[]) => {
     const owned = ownedByAlliance.get(key) ?? new Set<string>()
-    for (const territoryId of path) {
+    for (const territoryId of cluster) {
       if (owned.size >= MAX_TERRITORIES_PER_ALLIANCE || !available.has(territoryId)) continue
       assigned.set(territoryId, owner)
       owned.add(territoryId)
@@ -192,48 +215,28 @@ export function optimizeTerritoryOwnership(
 
   for (const [key, owner] of fixedOwners) {
     const levelSix = [...(ownedByAlliance.get(key) ?? [])].filter(id => territoryById.get(id)?.level === 6)
-    for (const startId of levelSix) {
-      const path = progressionToFixedLevelSix(startId, available, graph, territoryById)
-      assignPath(key, owner, path)
-    }
+    const routes = progressionRoutes(available, graph, territoryById, 5)
+    const canReachFixedSites = levelSix.every(targetId => routes.some(route =>
+      route.unlockedLevel === 5 && route.path.some(id => graph.get(id)?.has(targetId))))
+    if (!canReachFixedSites) continue
+    const pool = new Set([...available, ...levelSix])
+    const cluster = bestConnectedCluster(levelSix, pool, 6, graph, territoryById)
+    assignCluster(key, owner, cluster)
   }
 
   for (const alliance of ranked) {
     const owner = ownerForAlliance(alliance, boundaries)
     const key = ownerKey(owner)!
     if ((ownedByAlliance.get(key)?.size ?? 0) > 0) continue
+    const routes = progressionRoutes(available, graph, territoryById)
+    const routesByAnchor = new Map(routes.map(route => [route.anchorId, route]))
     let best: string[] = []
-    for (const startId of available) {
-      if (territoryById.get(startId)?.level !== 1) continue
-      best = betterPath(best, progressionPath([startId], 2, available, graph, territoryById), territoryById)
+    for (const route of routesByAnchor.values()) {
+      const cluster = bestConnectedCluster([route.anchorId], available, route.unlockedLevel, graph, territoryById)
+      best = betterCluster(best, cluster, territoryById)
     }
     if (!best.length) break
-    assignPath(key, owner, best)
-  }
-
-  const ownerOrder = [...ranked.map(alliance => {
-    const owner = ownerForAlliance(alliance, boundaries)
-    return [ownerKey(owner)!, owner] as const
-  }), ...fixedOwners.filter(([key]) => !ranked.some(alliance => allianceIdentity(alliance) === key))]
-  let changed = true
-  while (changed) {
-    changed = false
-    for (const [key, owner] of ownerOrder) {
-      const owned = ownedByAlliance.get(key)
-      if (!owned?.size || owned.size >= MAX_TERRITORIES_PER_ALLIANCE) continue
-      const highestLevel = Math.max(...[...owned].map(id => territoryById.get(id)?.level ?? 0))
-      const candidates = [...available].filter(id => {
-        const level = territoryById.get(id)?.level ?? 0
-        if (level > highestLevel + 1) return false
-        return [...owned].some(ownedId => graph.get(ownedId)?.has(id))
-      }).sort((a, b) => {
-        const first = territoryById.get(a)!, second = territoryById.get(b)!
-        return second.level - first.level || first.x - second.x || first.y - second.y
-      })
-      if (!candidates.length) continue
-      assignPath(key, owner, [candidates[0]])
-      changed = true
-    }
+    assignCluster(key, owner, best)
   }
 
   const updatedAt = new Date().toISOString()

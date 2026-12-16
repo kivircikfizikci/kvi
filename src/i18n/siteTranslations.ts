@@ -140,6 +140,7 @@ const tr: Messages = {
   'Optimize ownership': 'Sahipliği optimize et',
   'Reset territory ownership': 'Bölge sahipliğini sıfırla',
   'Automatic plans use up to 6 territories. Manual technology expansion can assign a 7th territory.': 'Otomatik planlar en fazla 6 bölge kullanır. İttifak teknolojisiyle 7. bölge manuel olarak atanabilir.',
+  'Capture routes start at Level 1. Low-level territories may be released after higher levels unlock.': 'Ele geçirme rotaları Seviye 1’den başlar. Üst seviyeler açıldıktan sonra düşük seviyeli bölgeler serbest bırakılabilir.',
   'Reset clears Levels 1–5. Level 6 territories and the Capital stay fixed.': 'Sıfırlama Seviye 1–5 bölgelerini temizler. Seviye 6 bölgeleri ve Capital sabit kalır.',
   'Hive Planner': 'Kovan Planlayıcı',
   'Black Gold Battlefield': 'Black Gold Battlefield',

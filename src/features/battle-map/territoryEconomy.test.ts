@@ -58,6 +58,29 @@ describe('Season 2 territory economy', () => {
     expect(reset.find(item => item.territoryId === 'a-l5')?.owner).toBeUndefined()
   })
 
+  it('releases low-level route sites after unlocking more profitable connected sites', () => {
+    const route = chain('route', 0)
+    const profitable: TerritoryPoint[] = [
+      { id: 'extra-5-a', name: 'Level 5', level: 5, x: 15, y: 2 },
+      { id: 'extra-5-b', name: 'Level 5', level: 5, x: 12, y: 2 },
+    ]
+    const localTerritories = [...route, ...profitable]
+    const localBoundaries = localTerritories.map(territory => ({
+      territoryId: territory.id,
+      runs: [{ y: territory.y, x1: territory.x, x2: territory.x }],
+      cellSize: 1,
+      cellAnchor: 'center' as const,
+      owner: territory.level === 6 ? owner('A') : undefined,
+      updatedAt: '',
+    })) satisfies TerritoryBoundary[]
+    const result = optimizeTerritoryOwnership(localTerritories, localBoundaries, [alliance(1, 'A')])
+    const ownedLevels = result.filter(item => item.owner?.tag === 'A')
+      .map(item => localTerritories.find(territory => territory.id === item.territoryId)!.level)
+    expect(ownedLevels).not.toContain(1)
+    expect(ownedLevels).not.toContain(2)
+    expect(territoryIncomeRows(localTerritories, result, [alliance(1, 'A')])[0].territoryIncome).toBe(3400)
+  })
+
   it('creates connected legal progression routes on all 86 measured regions', () => {
     const season = mapSeason('season-2')
     const ranked = Array.from({ length: 20 }, (_, index) => alliance(index + 1, `R${index + 1}`))
@@ -75,9 +98,6 @@ describe('Season 2 territory economy', () => {
       const visited = new Set(owned.slice(0, 1)), pending = owned.slice(0, 1)
       while (pending.length) for (const neighbor of graph.get(pending.shift()!) ?? []) if (owned.includes(neighbor) && !visited.has(neighbor)) { visited.add(neighbor); pending.push(neighbor) }
       expect(visited.size).toBe(owned.length)
-      const levels = new Set(owned.map(id => season.territories.find(territory => territory.id === id)!.level))
-      const highest = Math.max(...levels)
-      for (let level = 1; level <= highest; level++) expect([...levels].map(Number), `${row.tag}: ${[...levels].sort().join(',')}`).toContain(level)
     }
   })
 })
