@@ -12,7 +12,7 @@ export const TERRITORY_GOLD_SAND_PER_HOUR: Record<number, number> = {
 }
 
 export const MAX_TERRITORIES_PER_ALLIANCE = 6
-export const TERRITORY_STRATEGY_VERSION = 3
+export const TERRITORY_STRATEGY_VERSION = 4
 
 export type TerritoryOwner = NonNullable<TerritoryBoundary['owner']>
 
@@ -55,6 +55,13 @@ export function ownerForAlliance(alliance: StateAllianceRanking, boundaries: Ter
 
 function ownerKey(owner?: TerritoryBoundary['owner']) {
   return owner ? allianceIdentity(owner) : undefined
+}
+
+function rankedAllianceForOwner(owner: TerritoryOwner, alliances: StateAllianceRanking[]) {
+  const text = (value?: string) => (value ?? '').trim().toLocaleLowerCase()
+  return alliances.find(alliance => owner.allianceUid && alliance.uid === owner.allianceUid) ??
+    alliances.find(alliance => text(alliance.tag) === text(owner.tag)) ??
+    alliances.find(alliance => text(alliance.name) === text(owner.name))
 }
 
 type BoundarySpan = { territoryId: string; x1: number; x2: number }
@@ -138,7 +145,7 @@ function progressionRoutes(
   return routes
 }
 
-function bestConnectedCluster(
+function connectedClusterCandidates(
   anchors: string[],
   pool: Set<string>,
   unlockedLevel: number,
@@ -146,12 +153,11 @@ function bestConnectedCluster(
   territories: Map<string, TerritoryPoint>,
 ) {
   const start = [...new Set(anchors)].sort()
-  if (!start.length || start.length > MAX_TERRITORIES_PER_ALLIANCE) return []
+  if (!start.length || start.length > MAX_TERRITORIES_PER_ALLIANCE) return [] as string[][]
   const allowed = new Set([...pool].filter(id => (territories.get(id)?.level ?? 0) <= unlockedLevel))
   for (const anchor of start) allowed.add(anchor)
   let states = new Map([[start.join('|'), start]])
-  let best = start
-  while (states.size && best.length < MAX_TERRITORIES_PER_ALLIANCE) {
+  while (states.size && states.values().next().value!.length < MAX_TERRITORIES_PER_ALLIANCE) {
     const next = new Map<string, string[]>()
     for (const state of states.values()) {
       for (const territoryId of state) {
@@ -159,13 +165,24 @@ function bestConnectedCluster(
           if (!allowed.has(candidateId) || state.includes(candidateId)) continue
           const candidate = [...state, candidateId].sort()
           next.set(candidate.join('|'), candidate)
-          best = betterCluster(best, candidate, territories)
         }
       }
     }
+    if (!next.size) break
     states = next
   }
-  return best
+  return [...states.values()].sort((a, b) =>
+    pathValue(b, territories) - pathValue(a, territories) || a.join('|').localeCompare(b.join('|')))
+}
+
+function bestConnectedCluster(
+  anchors: string[],
+  pool: Set<string>,
+  unlockedLevel: number,
+  graph: Map<string, Set<string>>,
+  territories: Map<string, TerritoryPoint>,
+) {
+  return connectedClusterCandidates(anchors, pool, unlockedLevel, graph, territories)[0] ?? []
 }
 
 /**
@@ -190,16 +207,23 @@ export function optimizeTerritoryOwnership(
   for (const boundary of boundaries) {
     const territory = territoryById.get(boundary.territoryId)
     if (territory?.level !== 6 || !boundary.owner) continue
-    const key = ownerKey(boundary.owner)!
-    assigned.set(boundary.territoryId, boundary.owner)
+    const matchingAlliance = rankedAllianceForOwner(boundary.owner, ranked)
+    const fixedOwner = matchingAlliance ? {
+      ...boundary.owner,
+      allianceUid: matchingAlliance.uid || boundary.owner.allianceUid,
+      tag: matchingAlliance.tag || boundary.owner.tag,
+      name: matchingAlliance.name || boundary.owner.name,
+    } : boundary.owner
+    const key = matchingAlliance ? allianceIdentity(matchingAlliance) : ownerKey(fixedOwner)!
+    assigned.set(boundary.territoryId, fixedOwner)
     ownedByAlliance.set(key, new Set([...(ownedByAlliance.get(key) ?? []), territory.id]))
-    owners.set(key, boundary.owner)
+    owners.set(key, fixedOwner)
   }
 
   const available = new Set(territories.filter(territory => !assigned.has(territory.id)).map(territory => territory.id))
-  const rankingByOwner = new Map(ranked.map(alliance => [allianceIdentity(alliance), alliance.rank]))
   const fixedOwners = [...owners.entries()].sort((a, b) =>
-    (rankingByOwner.get(a[0]) ?? Number.MAX_SAFE_INTEGER) - (rankingByOwner.get(b[0]) ?? Number.MAX_SAFE_INTEGER))
+    (rankedAllianceForOwner(a[1], ranked)?.rank ?? Number.MAX_SAFE_INTEGER) -
+    (rankedAllianceForOwner(b[1], ranked)?.rank ?? Number.MAX_SAFE_INTEGER))
 
   const assignCluster = (key: string, owner: TerritoryOwner, cluster: string[]) => {
     const owned = ownedByAlliance.get(key) ?? new Set<string>()
@@ -213,15 +237,28 @@ export function optimizeTerritoryOwnership(
     owners.set(key, owner)
   }
 
-  for (const [key, owner] of fixedOwners) {
-    const levelSix = [...(ownedByAlliance.get(key) ?? [])].filter(id => territoryById.get(id)?.level === 6)
-    const routes = progressionRoutes(available, graph, territoryById, 5)
-    const canReachFixedSites = levelSix.every(targetId => routes.some(route =>
-      route.unlockedLevel === 5 && route.path.some(id => graph.get(id)?.has(targetId))))
-    if (!canReachFixedSites) continue
-    const pool = new Set([...available, ...levelSix])
-    const cluster = bestConnectedCluster(levelSix, pool, 6, graph, territoryById)
-    assignCluster(key, owner, cluster)
+  const fixedPlans = fixedOwners.map(([key, owner]) => {
+    const anchors = [...(ownedByAlliance.get(key) ?? [])].filter(id => territoryById.get(id)?.level === 6)
+    return {
+      key, owner,
+      candidates: connectedClusterCandidates(anchors, new Set([...available, ...anchors]), 6, graph, territoryById),
+    }
+  })
+  const chooseFixedClusters = (index: number, used: Set<string>, chosen: string[][]): string[][] | undefined => {
+    if (index >= fixedPlans.length) return chosen
+    for (const cluster of fixedPlans[index].candidates) {
+      const nonAnchorCells = cluster.filter(id => available.has(id))
+      if (nonAnchorCells.some(id => used.has(id))) continue
+      const result = chooseFixedClusters(index + 1, new Set([...used, ...nonAnchorCells]), [...chosen, cluster])
+      if (result) return result
+    }
+    return undefined
+  }
+  const fixedClusters = chooseFixedClusters(0, new Set(), [])
+  for (let index = 0; index < fixedPlans.length; index++) {
+    const plan = fixedPlans[index]
+    const fallbackAnchors = [...(ownedByAlliance.get(plan.key) ?? [])]
+    assignCluster(plan.key, plan.owner, fixedClusters?.[index] ?? fallbackAnchors)
   }
 
   for (const alliance of ranked) {

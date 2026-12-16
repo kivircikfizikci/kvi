@@ -88,11 +88,18 @@ describe('Season 2 territory economy', () => {
     const measured = season.boundaries.map(boundary => ({
       ...boundary,
       owner: season.territories.find(territory => territory.id === boundary.territoryId)?.level === 6
-        ? owner(`R${++fixedIndex}`) : undefined,
+        ? (++fixedIndex === 2
+          ? { tag: 'R2', name: 'Legacy R2 owner', color: '#123456' }
+          : owner(`R${fixedIndex}`)) : undefined,
     }))
     const result = optimizeTerritoryOwnership(season.territories, measured, ranked)
     const graph = buildTerritoryAdjacency(result)
-    for (const row of territoryIncomeRows(season.territories, result, ranked)) {
+    const rows = territoryIncomeRows(season.territories, result, ranked)
+    for (const fixedTag of ['R1', 'R2', 'R3']) expect(rows.find(row => row.tag === fixedTag)?.territoryCount, fixedTag).toBe(6)
+    const rowsWithCapital = territoryIncomeRows(season.territories, result, ranked, owner('R2'))
+    expect(rowsWithCapital.find(row => row.tag === 'R2')!.totalIncome)
+      .toBeGreaterThan(rowsWithCapital.find(row => row.tag === 'R3')!.totalIncome)
+    for (const row of rows) {
       const owned = result.filter(boundary => boundary.owner?.tag === row.tag).map(boundary => boundary.territoryId)
       expect(owned.length).toBeLessThanOrEqual(6)
       const visited = new Set(owned.slice(0, 1)), pending = owned.slice(0, 1)
