@@ -95,6 +95,7 @@ export interface StoredTerritoryBoundaryPlan {
   id: "primary";
   boundaries: TerritoryBoundary[];
   ownershipSeasonId?: string;
+  ownershipStrategyVersion?: number;
   ownershipStatus?: "generated" | "reset";
   capitalOwner?: TerritoryBoundary["owner"];
   updatedAt: string;

@@ -2,7 +2,7 @@ export const siteUpdates = [
   {
     date: "2026-12-16",
     title: "Season 2 territory economy",
-    summary: "Game Map now assigns ranked alliances up to six territories, preserves Level 6 ownership, tracks Gold Sand income per hour and keeps the Capital bonus separate. Boundary editing also includes optimize and ownership reset controls.",
+    summary: "Game Map now builds connected capture routes from Level 1 upward, preserves fixed Level 6 owners, and tracks Gold Sand income per hour. Automatic plans use six territories, while manual technology expansion can exceed that limit.",
   },
   {
     date: "2026-12-15",

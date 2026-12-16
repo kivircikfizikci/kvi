@@ -14,7 +14,7 @@ import { adjustHiveArea, boundsBetween, chamberBounds, hiveAreaHandle, hiveSetti
 import { boundaryCellForPoint, cellsToRuns, paintBoundaryCell, paintBoundaryCells, paintBoundaryPath, polygonToBoundaryCells, rectangleBoundaryCells, runsToCells, upsertTerritoryBoundary, validateTerritoryCells } from './territoryBoundaries'
 import { territoryDisplayName, watchMapBuildingAssets } from './mapBuildingAssets'
 import { ACTIVE_MAP_SEASON, MAP_SEASONS, mapSeason, mergeSeasonBoundaries } from './mapSeasons'
-import { TERRITORY_GOLD_SAND_PER_HOUR, optimizeTerritoryOwnership, ownerForAlliance, resetTerritoryOwnership, territoryIncomeRows, territoryAllianceColor } from './territoryEconomy'
+import { TERRITORY_GOLD_SAND_PER_HOUR, TERRITORY_STRATEGY_VERSION, optimizeTerritoryOwnership, ownerForAlliance, resetTerritoryOwnership, territoryIncomeRows, territoryAllianceColor } from './territoryEconomy'
 import './battle-map.css'
 import './territory-map.css'
 import './hive-planner.css'
@@ -176,7 +176,8 @@ function GameMap({ hiveMode, canEdit, currentMember, publicViewer = false }: {
         const rankTwo = rankedAlliances.find(alliance => alliance.rank === 2) ?? rankedAlliances[1]
         const resolvedCapitalOwner = plan?.capitalOwner ?? (rankTwo ? ownerForAlliance(rankTwo, mergedBoundaries) : undefined)
         const shouldOptimize = activeSeason.id === 'season-2' &&
-          plan?.ownershipSeasonId !== activeSeason.id && plan?.ownershipStatus !== 'reset'
+          plan?.ownershipStatus !== 'reset' && (plan?.ownershipSeasonId !== activeSeason.id ||
+            plan?.ownershipStrategyVersion !== TERRITORY_STRATEGY_VERSION)
         const loadedBoundaries = shouldOptimize
           ? optimizeTerritoryOwnership(territories, mergedBoundaries, rankedAlliances)
           : mergedBoundaries
@@ -188,7 +189,8 @@ function GameMap({ hiveMode, canEdit, currentMember, publicViewer = false }: {
           const updatedAt = new Date().toISOString()
           await db.territoryBoundaryPlans.put({
             id: 'primary', boundaries: loadedBoundaries, updatedAt,
-            ownershipSeasonId: activeSeason.id, ownershipStatus: 'generated', capitalOwner: resolvedCapitalOwner,
+            ownershipSeasonId: activeSeason.id, ownershipStrategyVersion: TERRITORY_STRATEGY_VERSION,
+            ownershipStatus: 'generated', capitalOwner: resolvedCapitalOwner,
           })
           window.dispatchEvent(new Event('planner-local-change'))
         }
@@ -549,16 +551,10 @@ function GameMap({ hiveMode, canEdit, currentMember, publicViewer = false }: {
     return alliance ? { allianceUid: alliance.uid || undefined, name: alliance.name, tag: alliance.tag, color: boundaryColor } : undefined
   }
 
-  function ownershipLimitError(owner?: TerritoryBoundary['owner']) {
-    if (!owner) return undefined
-    const ownedElsewhere = boundaries.filter(item => item.territoryId !== boundaryTerritoryId && sameTerritoryOwner(item.owner, owner)).length
-    return ownedElsewhere >= 6 ? `${owner.tag || owner.name} already controls the maximum of 6 territories.` : undefined
-  }
-
   async function persistBoundaries(next: TerritoryBoundary[], updatedAt: string, status: 'generated' | 'reset' = ownershipStatus ?? 'generated') {
     await db.territoryBoundaryPlans.put({
       id: 'primary', boundaries: next, updatedAt, capitalOwner,
-      ownershipSeasonId: activeSeason.id, ownershipStatus: status,
+      ownershipSeasonId: activeSeason.id, ownershipStrategyVersion: TERRITORY_STRATEGY_VERSION, ownershipStatus: status,
     })
     setBoundaries(next)
     setOwnershipStatus(status)
@@ -584,8 +580,6 @@ function GameMap({ hiveMode, canEdit, currentMember, publicViewer = false }: {
     const saved = boundaries.find(item => item.territoryId === boundaryTerritoryId)
     if (!saved) return
     const updatedAt = new Date().toISOString(), owner = selectedAllianceOwner()
-    const limitError = ownershipLimitError(owner)
-    if (limitError) { setBoundaryError(limitError); return }
     const recolored = owner ? boundaries.map(item => sameTerritoryOwner(item.owner, owner)
       ? { ...item, owner: { allianceUid: item.owner!.allianceUid, name: item.owner!.name, tag: item.owner!.tag, color: owner.color }, updatedAt } : item) : boundaries
     const next = upsertTerritoryBoundary(recolored, { ...saved, owner, updatedAt })
@@ -597,8 +591,6 @@ function GameMap({ hiveMode, canEdit, currentMember, publicViewer = false }: {
     if (error) { setBoundaryError(error); return }
     const updatedAt = new Date().toISOString()
     const owner = selectedAllianceOwner()
-    const limitError = ownershipLimitError(owner)
-    if (limitError) { setBoundaryError(limitError); return }
     const recolored = owner ? boundaries.map(item => sameTerritoryOwner(item.owner, owner)
       ? { ...item, owner: { allianceUid: item.owner!.allianceUid, name: item.owner!.name, tag: item.owner!.tag, color: owner.color }, updatedAt } : item) : boundaries
     const next = upsertTerritoryBoundary(recolored, {
@@ -696,7 +688,7 @@ function GameMap({ hiveMode, canEdit, currentMember, publicViewer = false }: {
         <div className="territory-income-list">
           {incomeRows.map(row => <div key={row.key} className="territory-income-row">
             <i style={{ background: row.color }} />
-            <span><strong>[{row.tag}] {row.name}</strong><small>{row.territoryCount}/6 territories{row.capitalIncome ? ' · Capital' : ''}</small></span>
+            <span><strong>[{row.tag}] {row.name}</strong><small>{row.territoryCount} territories{row.territoryCount > 6 ? ' · Tech expansion' : ''}{row.capitalIncome ? ' · Capital' : ''}</small></span>
             <b>+{row.totalIncome.toLocaleString()}/h</b>
           </div>)}
           {!incomeRows.length && <div className="territory-income-empty">No occupied territories yet.</div>}
@@ -735,6 +727,7 @@ function GameMap({ hiveMode, canEdit, currentMember, publicViewer = false }: {
           <Button variant="secondary" disabled={!hasSavedBoundary} onClick={() => beginBoundary('edit')}>Edit boundary</Button>
           <Button variant="secondary" disabled={!hasSavedBoundary} onClick={() => void deleteBoundary()}><Trash2 />Delete</Button>
           {activeSeason.id === 'season-2' && <Button className="territory-reset-ownership" variant="secondary" onClick={() => void resetOwnership()}><RotateCcw />Reset territory ownership</Button>}
+          {activeSeason.id === 'season-2' && <p className="territory-reset-note">Automatic plans use up to 6 territories. Manual technology expansion can assign a 7th territory.</p>}
           {activeSeason.id === 'season-2' && <p className="territory-reset-note">Reset clears Levels 1–5. Level 6 territories and the Capital stay fixed.</p>}
         </div> : <>
           <p className="territory-boundary-help">Left-click or drag to add cells. Right-click or drag to erase. Hold Shift with either mouse button to fill or erase a rectangle. Middle-drag pans the map.</p>
