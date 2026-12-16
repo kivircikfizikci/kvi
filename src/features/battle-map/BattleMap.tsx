@@ -642,7 +642,7 @@ function GameMap({ hiveMode, canEdit, currentMember, publicViewer = false }: {
     if (!ctx) return
     const view = hiveMode ? fitHive(bounds, canvas.width, canvas.height) : exportCamera([...towers, ...activeSeason.structures], canvas.width, canvas.height, territories)
     renderBattleMap(ctx, canvas.width, canvas.height, view, visibleTowers, {
-      exportMode: true, territoryBoundaries: hiveMode ? undefined : boundaries,
+      exportMode: true, exportTextScale: 2, territoryBoundaries: hiveMode ? undefined : boundaries,
       territories: hiveMode ? undefined : territories,
       structures: hiveMode ? undefined : activeSeason.structures,
       fixedBuildingAssets: hiveMode ? undefined : activeSeason.fixedBuildingAssets,

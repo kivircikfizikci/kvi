@@ -13,6 +13,7 @@ interface RenderOptions {
   selectedId?: string | null
   pointer?: MapPoint | null
   exportMode?: boolean
+  exportTextScale?: number
   territories?: TerritoryPoint[]
   structures?: MapSeasonStructure[]
   fixedBuildingAssets?: { capital?: MapBuildingAssetKey }
@@ -23,6 +24,10 @@ interface RenderOptions {
   hive?: { bounds: Rect; chamber: MapPoint; preview?: HiveAreaChange; chamberPreview?: MapPoint; invalidChamber?: boolean; editing?: boolean; showPower?: boolean }
 }
 const polygon=(ctx:CanvasRenderingContext2D,points:{x:number;y:number}[])=>{ctx.beginPath();points.forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y));ctx.closePath()}
+function drawScaledLabel(ctx:CanvasRenderingContext2D,point:MapPoint,scale:number,draw:(localPoint:MapPoint)=>void){
+  if(scale===1){draw(point);return}
+  ctx.save();ctx.translate(point.x,point.y);ctx.scale(scale,scale);draw({x:0,y:0});ctx.restore()
+}
 function area(ctx:CanvasRenderingContext2D,camera:Camera,w:number,h:number,minX:number,maxX:number,minY:number,maxY:number,fill:string,stroke:string){const points=[{x:minX-.5,y:minY-.5},{x:maxX+.5,y:minY-.5},{x:maxX+.5,y:maxY+.5},{x:minX-.5,y:maxY+.5}].map(p=>project(p,camera,w,h));polygon(ctx,points);ctx.fillStyle=fill;ctx.fill();ctx.strokeStyle=stroke;ctx.lineWidth=1.5;ctx.stroke()}
 export function drawMapLabel(ctx:CanvasRenderingContext2D,x:number,y:number,title:string,subtitle:string,accent:string){ctx.save();ctx.font='700 13px Inter, system-ui, sans-serif';const width=Math.max(ctx.measureText(title).width,ctx.measureText(subtitle).width)+22;const left=x-width/2,top=y;ctx.fillStyle='rgba(8,12,18,.9)';ctx.strokeStyle=accent;ctx.lineWidth=1;ctx.beginPath();ctx.roundRect(left,top,width,40,6);ctx.fill();ctx.stroke();ctx.textAlign='center';ctx.fillStyle='#f3f6fb';ctx.fillText(title,x,top+16);ctx.font='11px Inter, system-ui, sans-serif';ctx.fillStyle='#9daabc';ctx.fillText(subtitle,x,top+31);ctx.restore()}
 function marker(ctx:CanvasRenderingContext2D,x:number,y:number,type:'capital'|'turret'|'armory'|'tower',color:string,scale:number){ctx.save();ctx.translate(x,y);ctx.shadowColor='rgba(0,0,0,.55)';ctx.shadowBlur=10;ctx.shadowOffsetY=5;const r=(type==='capital'?28:type==='armory'?19:type==='turret'?16:18)*scale;ctx.fillStyle=color;ctx.strokeStyle=type==='capital'?'#ffe8a0':'rgba(255,255,255,.75)';ctx.lineWidth=2;if(type==='capital'){ctx.beginPath();for(let i=0;i<6;i++){const a=Math.PI/3*i-Math.PI/2;const px=Math.cos(a)*r,py=Math.sin(a)*r;i?ctx.lineTo(px,py):ctx.moveTo(px,py)}ctx.closePath();ctx.fill();ctx.stroke();ctx.fillStyle='#161b22';ctx.fillRect(-r*.45,-r*.2,r*.9,r*.72);ctx.fillStyle='#ffd76d';ctx.fillRect(-r*.12,-r*.72,r*.24,r*.52)}else if(type==='armory'){ctx.beginPath();ctx.rect(-r*.72,-r*.55,r*1.44,r*1.1);ctx.fill();ctx.stroke();ctx.fillRect(-r*.42,-r*.92,r*.25,r*.38);ctx.fillRect(r*.17,-r*.92,r*.25,r*.38);ctx.fillStyle='rgba(8,15,24,.5)';ctx.fillRect(-r*.17,-r*.18,r*.34,r*.73)}else if(type==='turret'){ctx.beginPath();ctx.arc(0,0,r,0,Math.PI*2);ctx.fill();ctx.stroke();ctx.fillStyle='#18202a';ctx.fillRect(-r*.18,-r*.9,r*.36,r*1.8);ctx.fillRect(-r*.9,-r*.18,r*1.8,r*.36)}else{ctx.beginPath();ctx.moveTo(0,-r);ctx.lineTo(r*.82,r*.72);ctx.lineTo(-r*.82,r*.72);ctx.closePath();ctx.fill();ctx.stroke();ctx.fillStyle='rgba(255,255,255,.8)';ctx.beginPath();ctx.arc(0,r*.05,r*.2,0,Math.PI*2);ctx.fill()}ctx.restore()}
@@ -507,6 +512,7 @@ export function drawPlayerMarker(ctx:CanvasRenderingContext2D,x:number,y:number,
 
 export function renderBattleMap(ctx:CanvasRenderingContext2D,w:number,h:number,camera:Camera,towers:RenderTower[],options:RenderOptions={}){
   const territories=options.territories??TERRITORIES
+  const exportTextScale=options.exportMode?(options.exportTextScale??2):1
   const offset = options.hive?.preview?.offset
   const visibleTowers = offset ? towers.map(t => ({ ...t, x: t.x + offset.x, y: t.y + offset.y })) : towers
   const chamber = options.hive?.chamberPreview ?? (options.hive && {
@@ -570,7 +576,11 @@ export function renderBattleMap(ctx:CanvasRenderingContext2D,w:number,h:number,c
     const color=b.type==='capital'?'#d9a52e':b.type==='turret'?'#b76b2d':'#5e7f99',width=fixedSpriteWidth(b.type,camera.zoom)
     const assetKey=b.type==='capital'?(options.fixedBuildingAssets?.capital??'capital'):b.type
     if(camera.zoom>=MIN_SPRITE_ZOOM&&!drawBuildingSprite(ctx,p,assetKey,width))marker(ctx,p.x,p.y,b.type,color,scale)
-    if(b.type!=='turret')drawFixedBuildingLabel(ctx,{x:p.x,y:p.y+width*.34},b.name,b.type,color,camera.zoom,Boolean(options.exportMode),b.type==='capital'?options.capitalOwner:undefined)
+    if(b.type!=='turret'){
+      const labelType=b.type
+      drawScaledLabel(ctx,{x:p.x,y:p.y+width*.34},exportTextScale,labelPoint=>
+        drawFixedBuildingLabel(ctx,labelPoint,b.name,labelType,color,camera.zoom,Boolean(options.exportMode),labelType==='capital'?options.capitalOwner:undefined))
+    }
   }
   const sortedTowers=[...visibleTowers].sort((a,b)=>b.y-a.y||a.x-b.x),showPlayerDetails=camera.zoom>=.12||Boolean(options.exportMode)
   const showHiveLabels = Boolean(options.hive && camera.zoom >= .38)
@@ -599,23 +609,28 @@ export function renderBattleMap(ctx:CanvasRenderingContext2D,w:number,h:number,c
   if(options.pointer&&camera.zoom>=.2){const p={x:clampCoordinate(options.pointer.x),y:clampCoordinate(options.pointer.y)},s=project(p,camera,w,h),rx=(TILE_WIDTH/2)*camera.zoom,ry=(TILE_HEIGHT/2)*camera.zoom;ctx.strokeStyle='#f5a55a';ctx.lineWidth=2;ctx.strokeRect(s.x-rx,s.y-ry,rx*2,ry*2);ctx.fillStyle='#f6c48e';ctx.font='12px Inter, system-ui';ctx.fillText(`X:${p.x} Y:${p.y}`,s.x+10,s.y-10)}
   ctx.fillStyle='rgba(7,10,15,.78)';ctx.fillRect(12,h-38,255,26);ctx.fillStyle='#c5cfdd';ctx.font='12px Inter, system-ui';ctx.fillText(`Center X:${Math.round(camera.x)} Y:${Math.round(camera.y)}  ·  ${Math.round(camera.zoom*100)}%`,22,h-21)
   if(camera.zoom>=.045&&!options.exportMode)for(const turret of TURRETS){const footprint=fixedBuildingFootprint(turret),p=project({x:(footprint.minX+footprint.maxX)/2,y:(footprint.minY+footprint.maxY)/2},camera,w,h);drawNameLabel(ctx,p,turret.name,'#b76b2d',camera.zoom)}
-  if(camera.zoom<MIN_SPRITE_ZOOM)for(const territory of visibleTerritories){const p=project(territory,camera,w,h),boundary=options.territoryBoundaries?.find(item=>item.territoryId===territory.id);drawLowZoomTerritoryBadge(ctx,p,territory,boundary,camera.zoom)}
-  else if(camera.zoom<.055)for(const territory of visibleTerritories){const p=project(territory,camera,w,h),boundary=options.territoryBoundaries?.find(item=>item.territoryId===territory.id);drawCompactTerritoryBadge(ctx,p,territory,boundary,camera.zoom,Boolean(options.exportMode))}
-  else for(const territory of visibleTerritories){const p=project(territory,camera,w,h),boundary=options.territoryBoundaries?.find(item=>item.territoryId===territory.id),width=territorySpriteWidth(territory,camera.zoom);drawTerritoryLabel(ctx,{x:p.x,y:p.y+width*.28},territory,boundary,camera.zoom,Boolean(options.exportMode),options.goldSandRates?.[territory.level])}
+  if(camera.zoom<MIN_SPRITE_ZOOM)for(const territory of visibleTerritories){const p=project(territory,camera,w,h),boundary=options.territoryBoundaries?.find(item=>item.territoryId===territory.id);drawScaledLabel(ctx,p,exportTextScale,labelPoint=>drawLowZoomTerritoryBadge(ctx,labelPoint,territory,boundary,camera.zoom))}
+  else if(camera.zoom<.055)for(const territory of visibleTerritories){const p=project(territory,camera,w,h),boundary=options.territoryBoundaries?.find(item=>item.territoryId===territory.id);drawScaledLabel(ctx,p,exportTextScale,labelPoint=>drawCompactTerritoryBadge(ctx,labelPoint,territory,boundary,camera.zoom,Boolean(options.exportMode)))}
+  else for(const territory of visibleTerritories){const p=project(territory,camera,w,h),boundary=options.territoryBoundaries?.find(item=>item.territoryId===territory.id),width=territorySpriteWidth(territory,camera.zoom);drawScaledLabel(ctx,{x:p.x,y:p.y+width*.28},exportTextScale,labelPoint=>drawTerritoryLabel(ctx,labelPoint,territory,boundary,camera.zoom,Boolean(options.exportMode),options.goldSandRates?.[territory.level]))}
   for(const structure of visibleStructures){
     const p=project(structure,camera,w,h),width=structureSpriteWidth(camera.zoom),badge=String(structure.level)
-    if(camera.zoom<MIN_SPRITE_ZOOM)drawLevelGemOnly(ctx,p,badge,camera.zoom)
-    else if(camera.zoom<.055)drawBandBadge(ctx,{x:p.x,y:p.y+width*.25},badge,'Merchant Guild','#d99b43','#ffe2a2',camera.zoom)
-    else drawPlaceLabel(ctx,{x:p.x,y:p.y+width*.28},badge,'Merchant Guild',undefined,'#d99b43','#ffe2a2',camera.zoom)
+    const labelPoint={x:p.x,y:p.y+width*(camera.zoom<MIN_SPRITE_ZOOM?0:camera.zoom<.055?.25:.28)}
+    drawScaledLabel(ctx,labelPoint,exportTextScale,localPoint=>{
+      if(camera.zoom<MIN_SPRITE_ZOOM)drawLevelGemOnly(ctx,localPoint,badge,camera.zoom)
+      else if(camera.zoom<.055)drawBandBadge(ctx,localPoint,badge,'Merchant Guild','#d99b43','#ffe2a2',camera.zoom)
+      else drawPlaceLabel(ctx,localPoint,badge,'Merchant Guild',undefined,'#d99b43','#ffe2a2',camera.zoom)
+    })
   }
   for (const t of sortedTowers) {
     if (options.hive ? !showHiveLabels && t.id !== options.selectedId : !showPlayerDetails) continue
     const p = project(t, camera, w, h)
     if (showHiveLabels) {
       if (p.x < -100 || p.x > w + 100 || p.y < -70 || p.y > h + 70) continue
-      drawHiveShelterLabel(ctx, p, t, camera.zoom, t.id === options.selectedId, options.hive?.showPower ? t.totalPower : undefined)
+      drawScaledLabel(ctx,p,exportTextScale,localPoint=>
+        drawHiveShelterLabel(ctx,localPoint,t,camera.zoom,t.id===options.selectedId,options.hive?.showPower?t.totalPower:undefined))
     } else {
-      drawMapLabel(ctx, p.x, p.y - (options.hive ? 43 : 31), t.name, `X:${t.x}  Y:${t.y}`, t.color)
+      const labelPoint={x:p.x,y:p.y-(options.hive?43:31)}
+      drawScaledLabel(ctx,labelPoint,exportTextScale,localPoint=>drawMapLabel(ctx,localPoint.x,localPoint.y,t.name,`X:${t.x}  Y:${t.y}`,t.color))
     }
   }
 }
