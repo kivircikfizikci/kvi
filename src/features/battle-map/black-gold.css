@@ -21,8 +21,12 @@
 .bgb-add-form h3 svg{width:15px}
 .bgb-add-form>label{display:flex}
 .bgb-groups-section{padding:11px 10px;border-bottom:1px solid var(--line);background:#0b1119}
-.bgb-groups-section>h3{display:flex;justify-content:space-between;margin:0 2px 8px;text-transform:uppercase;letter-spacing:.07em;color:#c5ceda;font-size:.8rem}
-.bgb-groups-section>h3 span{color:#e5ad51}
+.bgb-groups-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 2px 8px}
+.bgb-groups-heading h3{display:flex;justify-content:space-between;gap:8px;margin:0;text-transform:uppercase;letter-spacing:.07em;color:#c5ceda;font-size:.8rem}
+.bgb-groups-heading h3 span{color:#e5ad51}
+.bgb-groups-heading button{min-height:30px;padding:5px 8px;font-size:.72rem}
+.bgb-groups-heading button svg{width:14px;height:14px}
+.bgb-group-help{margin:0 2px 9px;padding:7px 8px;border:1px solid #5b4623;border-radius:6px;background:#21190d;color:#e8c98f;font-size:.72rem;line-height:1.35}
 .bgb-group-card{margin-top:7px;border:1px solid #283442;border-left:3px solid var(--group-color);border-radius:7px;background:#0e151f;overflow:hidden}
 .bgb-group-card>header{display:grid;grid-template-columns:8px minmax(0,1fr) auto;gap:8px;align-items:center;padding:8px 9px;border-bottom:1px solid #202b38}
 .bgb-group-card>header i{width:8px;height:28px;border-radius:4px;background:var(--group-color)}
@@ -31,8 +35,15 @@
 .bgb-group-card>header small{margin-top:2px;color:#8391a3;font-size:.72rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .bgb-group-card>header b{display:grid;place-items:center;min-width:25px;height:25px;border-radius:13px;background:#1e2937;color:#f5bd69;font-size:.76rem}
 .bgb-group-card>div{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:#202b38}
-.bgb-group-card button{min-width:0;padding:7px 8px;border:0;background:#0d141d;color:#dce4ed;text-align:left}
+.bgb-group-card button{position:relative;min-width:0;padding:7px 8px;border:0;background:#0d141d;color:#dce4ed;text-align:left}
 .bgb-group-card button:hover,.bgb-group-card button.active{background:#222116;color:#ffd49a}
+.bgb-group-card.editing{border-color:color-mix(in srgb,var(--group-color) 70%,#283442);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--group-color) 20%,transparent)}
+.bgb-group-card.drop-target{background:color-mix(in srgb,var(--group-color) 12%,#0e151f);box-shadow:0 0 0 2px color-mix(in srgb,var(--group-color) 70%,white)}
+.bgb-group-card button.draggable{padding-left:28px;cursor:grab;touch-action:none}
+.bgb-group-card button.draggable:active{cursor:grabbing}
+.bgb-group-card button.dragging{z-index:3;opacity:.72;box-shadow:0 8px 24px #000a}
+.bgb-group-grip{position:absolute;left:7px;top:50%;width:14px;height:14px;transform:translateY(-50%);color:var(--group-color)}
+.bgb-group-drop-hint{grid-column:1/-1;margin:0;padding:12px 8px;text-align:center;color:#8fa0b3;font-size:.72rem;background:#0d141d;border:1px dashed #455367}
 .bgb-group-card button span,.bgb-group-card button small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .bgb-group-card button span{font-size:.78rem;font-weight:750}
 .bgb-group-card button small{margin-top:2px;color:#78879a;font-size:.7rem}

@@ -1,4 +1,7 @@
-import { Clock3, Crosshair, Download, ImageDown, Lock, MapPin, Pencil, Trash2, Unlock, UserPlus, Users, ZoomIn, ZoomOut } from 'lucide-react'
+import { closestCenter, DndContext, KeyboardSensor, MouseSensor, TouchSensor, useDroppable, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core'
+import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
+import { CSS } from '@dnd-kit/utilities'
+import { Check, Clock3, Crosshair, Download, GripVertical, ImageDown, Lock, MapPin, Pencil, Shuffle, Trash2, Unlock, UserPlus, Users, ZoomIn, ZoomOut } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent } from 'react'
 import { liveQuery } from 'dexie'
 import { Badge, Button, Input, Modal, NativeSelect } from '../../components/ui'
@@ -12,7 +15,7 @@ import { renderBlackGoldBriefing, type BlackGoldBriefingData, type BlackGoldBrie
 import { blackGoldBriefingCopy, type BlackGoldPhaseKey, type BlackGoldRoleKey } from './blackGoldBriefingCopy'
 import { blackGoldRosterIndex } from './blackGoldRoster'
 import { useMapPinch, zoomMapBetween } from './useMapPinch'
-import { BGB_PRE_START, bgbClock, bgbPhases, blackGoldPlanAt, formatBgbMinute, normalizeBgbTiming, blackGoldObjectiveName, blackGoldTacticalGroups, generateBlackGoldOpening, replaceBlackGoldPlayer, reserveOptions, validateBgbTiming } from './blackGoldStrategy'
+import { BGB_PRE_START, bgbClock, bgbPhases, blackGoldPlanAt, formatBgbMinute, normalizeBgbTiming, blackGoldObjectiveName, blackGoldTacticalGroups, generateBlackGoldOpening, moveBlackGoldGroupMember, replaceBlackGoldPlayer, reserveOptions, validateBgbTiming } from './blackGoldStrategy'
 import './black-gold.css'
 import './black-gold-timeline.css'
 
@@ -77,6 +80,73 @@ type Drag = {
   offset?: BlackGoldPoint
 }
 
+type TacticalMemberView = {
+  id: string
+  name: string
+  role: string
+  selected: boolean
+  onSelect: () => void
+}
+
+function SortableTacticalMember({ member, groupId, editing }: { member: TacticalMemberView; groupId: string; editing: boolean }) {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
+    id: member.id,
+    data: { groupId, participantId: member.id },
+    disabled: !editing,
+  })
+  return (
+    <button
+      ref={setNodeRef}
+      type="button"
+      className={`${member.selected ? 'active' : ''}${editing ? ' draggable' : ''}${isDragging ? ' dragging' : ''}`}
+      style={{ transform: CSS.Transform.toString(transform), transition }}
+      onClick={member.onSelect}
+      {...attributes}
+      {...listeners}
+    >
+      {editing && <GripVertical className="bgb-group-grip" aria-hidden="true" />}
+      <span>{member.name}</span>
+      <small>{member.role}</small>
+    </button>
+  )
+}
+
+function TacticalGroupCard({
+  id,
+  label,
+  objective,
+  color,
+  members,
+  editing,
+}: {
+  id: string
+  label: string
+  objective: string
+  color: string
+  members: TacticalMemberView[]
+  editing: boolean
+}) {
+  const { setNodeRef, isOver } = useDroppable({ id: `group:${id}`, data: { groupId: id }, disabled: !editing })
+  return (
+    <article ref={setNodeRef} className={`bgb-group-card${editing ? ' editing' : ''}${isOver ? ' drop-target' : ''}`} style={{ '--group-color': color } as CSSProperties}>
+      <header>
+        <i />
+        <span>
+          <strong>{label}</strong>
+          <small>{objective}</small>
+        </span>
+        <b>{members.length}</b>
+      </header>
+      <div>
+        <SortableContext items={members.map((member) => member.id)} strategy={verticalListSortingStrategy}>
+          {members.map((member) => <SortableTacticalMember key={member.id} member={member} groupId={id} editing={editing} />)}
+        </SortableContext>
+        {editing && !members.length && <p className="bgb-group-drop-hint">Drop player here</p>}
+      </div>
+    </article>
+  )
+}
+
 export function BlackGoldBattlefield({ canEdit = true, locale = currentSiteLocale() }: { canEdit?: boolean; locale?: string }) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const briefingCanvasRef = useRef<HTMLCanvasElement>(null)
@@ -108,6 +178,12 @@ export function BlackGoldBattlefield({ canEdit = true, locale = currentSiteLocal
   const [briefingOpen, setBriefingOpen] = useState(false)
   const [briefingStyle, setBriefingStyle] = useState<BlackGoldBriefingStyle>('roster')
   const [briefingAssets, setBriefingAssets] = useState<NonNullable<BlackGoldBriefingData['assets']>>({})
+  const [editingGroups, setEditingGroups] = useState(false)
+  const groupSensors = useSensors(
+    useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(TouchSensor, { activationConstraint: { delay: 180, tolerance: 8 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  )
   const players = usePlannerStore((state) => state.players)
   const roster = useMemo(() => blackGoldRosterIndex(players), [players])
   const team = teams.find((item) => item.id === activeTeamId)!
@@ -345,6 +421,7 @@ export function BlackGoldBattlefield({ canEdit = true, locale = currentSiteLocal
 
   function switchTeam(id: BlackGoldTeamId) {
     setActiveTeamId(id)
+    setEditingGroups(false)
     setPlayerId('')
     setSelectedId(undefined)
     setReplacement(undefined)
@@ -420,6 +497,15 @@ export function BlackGoldBattlefield({ canEdit = true, locale = currentSiteLocal
       ...current,
       ...generateBlackGoldOpening(current, (item) => powerOf(item) ?? 0),
     }))
+  }
+
+  function moveGroupMember(event: DragEndEvent) {
+    const participantId = String(event.active.id)
+    const sourceGroupId = event.active.data.current?.groupId as string | undefined
+    const targetGroupId = event.over?.data.current?.groupId as string | undefined
+    if (!sourceGroupId || !targetGroupId || !event.over || event.active.id === event.over.id) return
+    const targetParticipantId = String(event.over.id).startsWith('group:') ? undefined : String(event.over.id)
+    updateTeam((current) => moveBlackGoldGroupMember(current, participantId, targetGroupId, targetParticipantId))
   }
 
   function mapPoint(event: PointerEvent<HTMLCanvasElement>) {
@@ -741,50 +827,52 @@ export function BlackGoldBattlefield({ canEdit = true, locale = currentSiteLocal
           </section>
         )}
         <section className="bgb-groups-section" aria-label="Tactical group assignments">
-          <h3>
-            Tactical groups <span>{tacticalGroups.length || '—'}</span>
-          </h3>
-          {tacticalGroups.map((group) => (
-            <article
-              key={group.id}
-              className="bgb-group-card"
-              style={
-                {
-                  '--group-color': group.members[0]?.row.slot.color || teamColor,
-                } as CSSProperties
-              }
-            >
-              <header>
-                <i />
-                <span>
-                  <strong>{group.label}</strong>
-                  <small>{group.objective}</small>
-                </span>
-                <b>{group.members.length}</b>
-              </header>
-              <div>
-                {group.members.map(({ assignment, row }) => (
-                  <button
-                    key={row.slot.id}
-                    type="button"
-                    className={selectedId === row.slot.id ? 'active' : ''}
-                    onClick={() => {
-                      setSelectedId(row.slot.id)
-                      const point = row.point
-                      if (point)
-                        setCamera((current) => ({
-                          ...point,
-                          zoom: Math.max(current.zoom, 0.28),
-                        }))
-                    }}
-                  >
-                    <span>{nameOf(row.occupant)}</span>
-                    <small>{assignment.centerCrew ? 'Center crew' : assignment.buildingAction ? `${assignment.buildingAction} building` : 'Hold refinery'}</small>
-                  </button>
-                ))}
-              </div>
-            </article>
-          ))}
+          <div className="bgb-groups-heading">
+            <h3>
+              Tactical groups <span>{tacticalGroups.length || '—'}</span>
+            </h3>
+            {canEdit && tacticalGroups.some((group) => group.members.length) && (
+              <Button
+                variant="ghost"
+                disabled={!editableOpening}
+                onClick={() => {
+                  if (!editingGroups) selectMinute(BGB_PRE_START)
+                  setEditingGroups((current) => !current)
+                }}
+              >
+                {editingGroups ? <Check /> : <Shuffle />}
+                {editingGroups ? 'Done' : 'Edit groups'}
+              </Button>
+            )}
+          </div>
+          {editingGroups && <p className="bgb-group-help">Drag a player onto another player to swap them, or drop them into a group with an open slot.</p>}
+          <DndContext sensors={groupSensors} collisionDetection={closestCenter} onDragEnd={moveGroupMember}>
+            {tacticalGroups.map((group) => (
+              <TacticalGroupCard
+                key={group.id}
+                id={group.id}
+                label={group.label}
+                objective={group.objective}
+                color={group.members[0]?.row.slot.color || teamColor}
+                editing={editingGroups && editableOpening}
+                members={group.members.map(({ assignment, row }) => ({
+                  id: row.slot.id,
+                  name: nameOf(row.occupant),
+                  role: assignment.centerCrew ? 'Center crew' : assignment.buildingAction ? `${assignment.buildingAction} building` : 'Hold refinery',
+                  selected: selectedId === row.slot.id,
+                  onSelect: () => {
+                    setSelectedId(row.slot.id)
+                    const point = row.point
+                    if (point)
+                      setCamera((current) => ({
+                        ...point,
+                        zoom: Math.max(current.zoom, 0.28),
+                      }))
+                  },
+                }))}
+              />
+            ))}
+          </DndContext>
           {!tacticalGroups.length && <p className="map-empty">Generate the opening plan to assign Groups A–F.</p>}
         </section>
         <section className="bgb-roster-section">

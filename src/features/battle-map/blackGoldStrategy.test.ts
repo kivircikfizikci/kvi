@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { BlackGoldParticipant, BlackGoldTeam } from "../../types";
 import { validateBlackGoldPosition } from "./blackGoldGeometry";
-import { BGB_PHASES, BGB_PRE_START, bgbClock, bgbPhases, blackGoldPlanAt, blackGoldTacticalGroups, generateBlackGoldOpening, replaceBlackGoldPlayer, reserveOptions, validateBgbTiming } from "./blackGoldStrategy";
+import { BGB_PHASES, BGB_PRE_START, bgbClock, bgbPhases, blackGoldPlanAt, blackGoldTacticalGroups, generateBlackGoldOpening, moveBlackGoldGroupMember, replaceBlackGoldPlayer, reserveOptions, validateBgbTiming } from "./blackGoldStrategy";
 
 const members: BlackGoldParticipant[] = Array.from({ length: 22 }, (_, index) => ({
   id: String(index),
@@ -54,6 +54,48 @@ describe("Black Gold opening and timeline", () => {
         .map((item) => item.id)
         .sort(),
     );
+  });
+
+  it("reorders players inside a group and rebuilds their tactical roles", () => {
+    const team = createPlan();
+    const group = blackGoldTacticalGroups(team)[0];
+    const first = group.assignments[0].participantId;
+    const second = group.assignments[1].participantId;
+    const updated = moveBlackGoldGroupMember(team, second, group.id, first);
+    const reordered = blackGoldTacticalGroups(updated)[0].assignments;
+
+    expect(reordered.map((assignment) => assignment.participantId).slice(0, 2)).toEqual([second, first]);
+    expect(reordered[0].centerCrew).toBe(true);
+    expect(reordered[1].buildingId).toBeDefined();
+  });
+
+  it("swaps players between full groups and updates their group colours", () => {
+    const team = createPlan();
+    const [source, target] = blackGoldTacticalGroups(team);
+    const sourceId = source.assignments[0].participantId;
+    const targetId = target.assignments[0].participantId;
+    const sourceColor = team.participants.find((item) => item.id === sourceId)!.color;
+    const targetColor = team.participants.find((item) => item.id === targetId)!.color;
+    const updated = moveBlackGoldGroupMember(team, sourceId, target.id, targetId);
+
+    expect(blackGoldTacticalGroups(updated)[0].assignments.some((assignment) => assignment.participantId === targetId)).toBe(true);
+    expect(blackGoldTacticalGroups(updated)[1].assignments.some((assignment) => assignment.participantId === sourceId)).toBe(true);
+    expect(updated.participants.find((item) => item.id === sourceId)!.color).toBe(targetColor);
+    expect(updated.participants.find((item) => item.id === targetId)!.color).toBe(sourceColor);
+  });
+
+  it("moves a player into an open group and protects the four-player export limit", () => {
+    const team = createPlan();
+    const groups = blackGoldTacticalGroups(team);
+    const source = groups.find((group) => group.assignments.length === 4)!;
+    const target = groups.find((group) => group.assignments.length === 3)!;
+    const participantId = source.assignments.at(-1)!.participantId;
+    const updated = moveBlackGoldGroupMember(team, participantId, target.id);
+    const updatedGroups = blackGoldTacticalGroups(updated);
+
+    expect(updatedGroups.find((group) => group.id === source.id)!.assignments).toHaveLength(3);
+    expect(updatedGroups.find((group) => group.id === target.id)!.assignments).toHaveLength(4);
+    expect(() => moveBlackGoldGroupMember(updated, source.assignments[0].participantId, target.id)).toThrow(/up to 4 players/);
   });
 
   it.each(["south-west", "north-east"] as const)("moves refinery holders to their oil objective from the %s base", (ownBase) => {

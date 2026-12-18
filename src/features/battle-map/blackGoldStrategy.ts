@@ -127,8 +127,14 @@ export interface BlackGoldTacticalGroup {
   assignments: BlackGoldAssignment[];
 }
 
+function tacticalGroupIds(team: BlackGoldTeam) {
+  const side = ownBaseSide(team);
+  return refineryOrder.map((id) => orient(id, side));
+}
+
 export function blackGoldTacticalGroups(team: BlackGoldTeam): BlackGoldTacticalGroup[] {
-  const groups = new Map<string, BlackGoldAssignment[]>();
+  if (!team.strategy?.length) return [];
+  const groups = new Map(tacticalGroupIds(team).map((id) => [id, [] as BlackGoldAssignment[]]));
   for (const assignment of team.strategy ?? []) {
     const rows = groups.get(assignment.refineryId) ?? [];
     rows.push(assignment);
@@ -140,6 +146,81 @@ export function blackGoldTacticalGroups(team: BlackGoldTeam): BlackGoldTacticalG
     objective: blackGoldObjectiveName(id),
     assignments,
   }));
+}
+
+function assignmentsForGroups(team: BlackGoldTeam, membersByGroup: Map<string, string[]>) {
+  const side = ownBaseSide(team);
+  return tacticalGroupIds(team).flatMap((refineryId, groupIndex) => {
+    const members = membersByGroup.get(refineryId) ?? [];
+    const [building, action] = buildingJobs[groupIndex];
+    const buildingId = orient(building, side);
+    return members.map((participantId, index): BlackGoldAssignment => ({
+      participantId,
+      refineryId,
+      centerCrew: index === 0 && members.length >= 2,
+      ...(index === (members.length >= 3 ? 1 : 0) && members.length >= 2
+        ? { buildingId, buildingAction: action }
+        : {}),
+      ...(buildingId === orient("field-hospital-south", side) && members.length >= 4 && index === 2
+        ? {
+            buildingId: orient("military-base-south-east", side),
+            buildingAction: "Support" as const,
+          }
+        : {}),
+    }));
+  });
+}
+
+/**
+ * Reorder a starter inside a tactical group, swap it with another starter, or
+ * append it to a group that still has room. Roles belong to the visual slot,
+ * so they are rebuilt after every move instead of following the old player.
+ */
+export function moveBlackGoldGroupMember(
+  team: BlackGoldTeam,
+  participantId: string,
+  targetGroupId: string,
+  targetParticipantId?: string,
+): BlackGoldTeam {
+  if (!team.strategy?.some((assignment) => assignment.participantId === participantId)) return team;
+  const groupIds = tacticalGroupIds(team);
+  if (!groupIds.includes(targetGroupId as (typeof groupIds)[number])) return team;
+  const membersByGroup = new Map(groupIds.map((id) => [id, [] as string[]]));
+  for (const assignment of team.strategy) membersByGroup.get(assignment.refineryId)?.push(assignment.participantId);
+
+  const sourceGroupId = groupIds.find((id) => membersByGroup.get(id)?.includes(participantId));
+  if (!sourceGroupId) return team;
+  const source = membersByGroup.get(sourceGroupId)!;
+  const target = membersByGroup.get(targetGroupId)!;
+  const sourceIndex = source.indexOf(participantId);
+  const targetIndex = targetParticipantId ? target.indexOf(targetParticipantId) : -1;
+
+  if (targetIndex >= 0) {
+    if (sourceGroupId === targetGroupId) {
+      source.splice(sourceIndex, 1);
+      source.splice(targetIndex, 0, participantId);
+    } else {
+      source[sourceIndex] = target[targetIndex];
+      target[targetIndex] = participantId;
+    }
+  } else {
+    if (sourceGroupId === targetGroupId) return team;
+    if (target.length >= 4) throw new Error("A tactical group can contain up to 4 players. Drop the player onto another player to swap them.");
+    source.splice(sourceIndex, 1);
+    target.push(participantId);
+  }
+
+  const strategy = assignmentsForGroups(team, membersByGroup);
+  const groupByParticipant = new Map(strategy.map((assignment) => [assignment.participantId, assignment.refineryId]));
+  const colorByGroup = new Map(groupIds.map((id, index) => [id, squadColors[index]]));
+  return {
+    ...team,
+    strategy,
+    participants: team.participants.map((participant) => {
+      const groupId = groupByParticipant.get(participant.id);
+      return groupId ? { ...participant, color: colorByGroup.get(groupId) ?? participant.color } : participant;
+    }),
+  };
 }
 
 export const formatBgbMinute = (minute: number) => `${String(minute).padStart(2, "0")}:00`;
@@ -259,22 +340,8 @@ export function generateBlackGoldOpening(team: BlackGoldTeam, power: (participan
     addToSquad(target, { ...item, ...slot });
   }
 
-  const assignments = squads.flatMap((squad) => {
-    const group = [...squad.members].sort((a, b) => power(b) - power(a) || a.id.localeCompare(b.id));
-    const [building, action] = squad.job;
-    return group.map((item, index): BlackGoldAssignment => ({
-      participantId: item.id,
-      refineryId: squad.id,
-      centerCrew: index === 0 && group.length >= 2,
-      ...(index === (group.length >= 3 ? 1 : 0) && group.length >= 2 ? { buildingId: building, buildingAction: action } : {}),
-      ...(building === orient("field-hospital-south", side) && group.length >= 4 && index === 2
-        ? {
-            buildingId: orient("military-base-south-east", side),
-            buildingAction: "Support",
-          }
-        : {}),
-    }));
-  });
+  const membersByGroup = new Map(squads.map((squad) => [squad.id, [...squad.members].sort((a, b) => power(b) - power(a) || a.id.localeCompare(b.id)).map((item) => item.id)]));
+  const assignments = assignmentsForGroups(team, membersByGroup);
   const byId = new Map(squads.flatMap((squad) => squad.members.map((item) => [item.id, { ...item, color: squad.color }] as const)));
   return {
     participants: team.participants.map((item) => byId.get(item.id) ?? item),
