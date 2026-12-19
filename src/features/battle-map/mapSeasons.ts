@@ -23,6 +23,8 @@ export interface MapSeason {
   id: string
   label: string
   active: boolean
+  /** Archived maps can keep their measured regions without showing live alliance control. */
+  ownership: 'none' | 'live'
   territories: MapSeasonTerritory[]
   boundaries: TerritoryBoundary[]
   structures: MapSeasonStructure[]
@@ -99,6 +101,7 @@ export const MAP_SEASONS: MapSeason[] = [
     id: 'season-1',
     label: 'Season 1',
     active: false,
+    ownership: 'none',
     territories: season1Territories,
     boundaries: season1Boundaries,
     structures: [],
@@ -107,6 +110,7 @@ export const MAP_SEASONS: MapSeason[] = [
     id: 'season-2',
     label: 'Season 2',
     active: true,
+    ownership: 'live',
     territories: season2Territories,
     boundaries: season1Boundaries,
     structures: SEASON_2_MERCHANT_GUILDS,
@@ -134,7 +138,7 @@ export function mergeSeasonBoundaries(season: MapSeason, saved: TerritoryBoundar
       runs: geometry.runs,
       cellSize: geometry.cellSize ?? template.cellSize,
       cellAnchor: geometry.cellAnchor ?? template.cellAnchor,
-      owner: current?.owner,
+      owner: season.ownership === 'live' ? current?.owner : undefined,
       updatedAt: current?.updatedAt ?? template.updatedAt,
     } satisfies TerritoryBoundary
   })

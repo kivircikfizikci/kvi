@@ -11,11 +11,13 @@ describe('Game Map seasons', () => {
     )
     expect(season1.territories.every(territory => territory.name && territory.assetKey)).toBe(true)
     expect(season1.boundaries.every(boundary => boundary.runs?.length)).toBe(true)
+    expect(season1.ownership).toBe('none')
   })
 
   it('uses Season 2 names and artwork without changing the measured territory geometry', () => {
     const season1 = MAP_SEASONS.find(season => season.id === 'season-1')!
     expect(ACTIVE_MAP_SEASON.id).toBe('season-2')
+    expect(ACTIVE_MAP_SEASON.ownership).toBe('live')
     expect(ACTIVE_MAP_SEASON.territories).toHaveLength(86)
     expect(ACTIVE_MAP_SEASON.boundaries).toEqual(season1.boundaries)
     expect(ACTIVE_MAP_SEASON.territories).toEqual(expect.arrayContaining([
@@ -51,5 +53,23 @@ describe('Game Map seasons', () => {
     expect(MAP_SEASONS.filter(season => season.active)).toHaveLength(1)
     expect(selected?.owner?.tag).toBe('F4FO')
     expect(selected?.runs).toEqual([{ y: territory.y, x1: territory.x, x2: territory.x }])
+  })
+
+  it('keeps archived Season 1 regions but removes live alliance ownership', () => {
+    const season1 = mapSeason('season-1')
+    const territory = season1.territories[0]
+    const merged = mergeSeasonBoundaries(season1, [{
+      territoryId: territory.id,
+      runs: [{ y: territory.y, x1: territory.x, x2: territory.x }],
+      cellSize: 1,
+      cellAnchor: 'center',
+      owner: { name: 'FatalOutcomes', tag: 'F4FO', color: '#f97316' },
+      updatedAt: '2026-12-13',
+    }])
+
+    expect(merged.find(boundary => boundary.territoryId === territory.id)?.owner).toBeUndefined()
+    expect(merged.find(boundary => boundary.territoryId === territory.id)?.runs).toEqual([
+      { y: territory.y, x1: territory.x, x2: territory.x },
+    ])
   })
 })
