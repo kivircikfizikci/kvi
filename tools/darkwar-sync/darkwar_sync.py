@@ -29,7 +29,7 @@ import pydivert
 import zstandard as zstd
 
 
-APP_VERSION = "1.1.0"
+APP_VERSION = "1.1.1"
 GAME_PORT = 8816
 TCP_TRANSPORT_HOST = "game-ds-ws-aws.omnilojoapps.com"
 TCP_FORCE_MARKER = "# KVI-DarkWar-TcpTransport"
@@ -103,6 +103,166 @@ def locate_game_files() -> tuple[Path, Path]:
     return assembly, metadata
 
 
+DWS1_PREFIX = b"DWS1:"
+DWS1_SEED_XOR = 0x1EF9A010
+DWS1_FALLBACK_SEED = 0x9E3779B9
+
+
+def _metadata_section(metadata: bytes, index: int) -> tuple[bytes, int]:
+    header_end = 8 + (index + 1) * 8
+    if len(metadata) < header_end:
+        raise SyncError("Dark War metadata is incomplete.")
+    offset, size = struct.unpack_from("<II", metadata, 8 + index * 8)
+    end = offset + size
+    if offset > len(metadata) or end > len(metadata):
+        raise SyncError("Dark War metadata section is invalid.")
+    return metadata[offset:end], offset
+
+
+def _metadata_string(strings: bytes, index: int) -> str:
+    if index < 0 or index >= len(strings):
+        return ""
+    end = strings.find(b"\x00", index)
+    if end < 0:
+        end = len(strings)
+    return strings[index:end].decode("utf-8", "replace")
+
+
+def _decode_security_string(encoded: bytes) -> bytes | None:
+    if not encoded.startswith(DWS1_PREFIX) or len(encoded) <= len(DWS1_PREFIX):
+        return None
+    try:
+        raw = base64.b64decode(encoded[len(DWS1_PREFIX):], validate=True)
+    except Exception:
+        return None
+    if len(raw) < 5 or raw[0] != 1:
+        return None
+    state = struct.unpack_from("<I", raw, 1)[0] ^ DWS1_SEED_XOR
+    if state == 0:
+        state = DWS1_FALLBACK_SEED
+    decoded = bytearray(len(raw) - 5)
+    for position, value in enumerate(raw[5:]):
+        state = ((state << 13) & 0xFFFFFFFF) ^ state
+        state = (state >> 17) ^ state
+        state = ((state << 5) & 0xFFFFFFFF) ^ state
+        decoded[position] = value ^ (state & 0xFF)
+    return bytes(decoded)
+
+
+def _security_string_masks(metadata: bytes) -> list[str]:
+    literals, _ = _metadata_section(metadata, 0)
+    data, _ = _metadata_section(metadata, 1)
+    masks: list[str] = []
+    seen: set[str] = set()
+    for offset in range(0, len(literals) - 7, 8):
+        length, data_index = struct.unpack_from("<II", literals, offset)
+        if length <= len(DWS1_PREFIX) or data_index + length > len(data):
+            continue
+        encoded = data[data_index:data_index + length]
+        if not encoded.startswith(DWS1_PREFIX):
+            continue
+        decoded = _decode_security_string(encoded)
+        if decoded is None:
+            continue
+        text = decoded.decode("utf-8", "replace")
+        if text and text not in seen:
+            seen.add(text)
+            masks.append(text)
+    return masks
+
+
+def _static_array_blobs(metadata: bytes) -> tuple[list[bytes], list[bytes]]:
+    literals = _metadata_section(metadata, 2)[0]
+    types, _ = _metadata_section(metadata, 19)
+    fields, _ = _metadata_section(metadata, 11)
+    defaults, _ = _metadata_section(metadata, 7)
+    value_data, _ = _metadata_section(metadata, 8)
+
+    static_array_fields: set[int] = set()
+    for type_index, offset in enumerate(range(0, len(types) - 87, 88)):
+        name = _metadata_string(literals, struct.unpack_from("<I", types, offset)[0])
+        if name != "<PrivateImplementationDetails>":
+            continue
+        field_start = struct.unpack_from("<I", types, offset + 32)[0]
+        field_count = struct.unpack_from("<H", types, offset + 68)[0]
+        if field_start == 0xFFFFFFFF:
+            continue
+        if field_start + field_count > len(fields) // 12:
+            raise SyncError("Dark War metadata field table is invalid.")
+        static_array_fields.update(range(field_start, field_start + field_count))
+
+    data_fields: dict[int, list[int]] = {}
+    for offset in range(0, len(defaults) - 11, 12):
+        field_index, _type_index, data_index = struct.unpack_from("<iii", defaults, offset)
+        if field_index in static_array_fields and 0 <= data_index <= len(value_data):
+            data_fields.setdefault(data_index, []).append(field_index)
+
+    candidates: list[tuple[int, int, bytes]] = []
+    seen_blobs: set[bytes] = set()
+    sorted_indexes = sorted(data_fields)
+    for position, data_index in enumerate(sorted_indexes):
+        next_index = sorted_indexes[position + 1] if position + 1 < len(sorted_indexes) else len(value_data)
+        if next_index - data_index < 32:
+            continue
+        blob = value_data[data_index:data_index + 32]
+        if blob in seen_blobs:
+            continue
+        seen_blobs.add(blob)
+        length = next_index - data_index
+        candidates.append((length, min(data_fields[data_index]), blob))
+    candidates.sort(key=lambda item: (item[0] not in (32, 40), item[0], item[1]))
+    compact = [blob for length, _field_index, blob in candidates if length in (32, 40)]
+    remaining = [blob for length, _field_index, blob in candidates if length not in (32, 40)]
+    return compact, remaining
+
+
+def _derive_codec_key(mask_bytes: bytes, blob: bytes) -> bytes:
+    material = bytes(value ^ mask_bytes[position % len(mask_bytes)] for position, value in enumerate(blob))
+    return hashlib.sha256(base64.b64encode(material)).digest()
+
+
+def _iter_new_codec_key_candidates(metadata: bytes):
+    compact_blobs, remaining_blobs = _static_array_blobs(metadata)
+    hex_masks: list[tuple[int, str, bytes]] = []
+    other_masks: list[tuple[int, str, bytes]] = []
+    seen_masks: set[bytes] = set()
+    for text in _security_string_masks(metadata):
+        mask_bytes = text.encode("ascii", "replace")
+        if not mask_bytes or mask_bytes in seen_masks:
+            continue
+        seen_masks.add(mask_bytes)
+        target = hex_masks if re.fullmatch(r"[0-9a-fA-F]{8,}", text) else other_masks
+        target.append((len(text), text, mask_bytes))
+    hex_masks.sort(key=lambda item: (item[0], item[1]))
+    other_masks.sort(key=lambda item: (item[0], item[1]))
+
+    seen_keys: set[bytes] = set()
+    for mask_group in (hex_masks, other_masks):
+        for blob_group in (compact_blobs, remaining_blobs):
+            for _length, _text, mask_bytes in mask_group:
+                for blob in blob_group:
+                    key = _derive_codec_key(mask_bytes, blob)
+                    if key in seen_keys:
+                        continue
+                    seen_keys.add(key)
+                    yield key
+
+
+def _iter_legacy_codec_key_candidates(metadata: bytes):
+    default_data_offset = struct.unpack_from("<I", metadata, 72)[0]
+    seen: set[bytes] = set()
+    for index in MASKED_KEY_DATA_INDEX_HINTS:
+        key = _codec_key_at(metadata, default_data_offset, index)
+        if key is not None and key not in seen:
+            seen.add(key)
+            yield key
+    for index in _masked_key_indexes(metadata, default_data_offset):
+        key = _codec_key_at(metadata, default_data_offset, index)
+        if key is not None and key not in seen:
+            seen.add(key)
+            yield key
+
+
 def _codec_key_at(metadata: bytes, data_offset: int, index: int) -> bytes | None:
     masked = metadata[data_offset + index:data_offset + index + 32]
     if len(masked) != 32:
@@ -123,7 +283,7 @@ def _masked_key_indexes(metadata: bytes, data_offset: int) -> list[int]:
 
     for index in MASKED_KEY_DATA_INDEX_HINTS:
         add(index)
-    # The codec key is stored as an unmasked-looking block followed by zero padding.
+    # Legacy builds stored the codec key as an unmasked-looking block followed by zero padding.
     for match in re.finditer(rb"\x00" * 8, data):
         index = match.start() - 32
         if index >= 0 and data[index:index + 32].count(b"\x00") <= 2:
@@ -161,23 +321,14 @@ def codec_key(sample_frames: list[bytes] | None = None) -> bytes:
     metadata = metadata_path.read_bytes()
     if len(metadata) < 80:
         raise SyncError("Dark War metadata is incomplete.")
-    default_data_offset = struct.unpack_from("<I", metadata, 72)[0]
     if not sample_frames:
-        for index in MASKED_KEY_DATA_INDEX_HINTS:
-            key = _codec_key_at(metadata, default_data_offset, index)
-            if key is not None:
-                return key
-    fallback = None
-    for index in _masked_key_indexes(metadata, default_data_offset):
-        key = _codec_key_at(metadata, default_data_offset, index)
-        if key is None:
-            continue
-        if fallback is None:
-            fallback = key
-        if not sample_frames or _key_matches_frames(key, sample_frames):
+        raise SyncError("Encrypted server frames are required to identify the Dark War codec key.")
+    for key in _iter_new_codec_key_candidates(metadata):
+        if _key_matches_frames(key, sample_frames):
             return key
-    if fallback is not None:
-        return fallback
+    for key in _iter_legacy_codec_key_candidates(metadata):
+        if _key_matches_frames(key, sample_frames):
+            return key
     raise SyncError("This Dark War version is not supported by the sync helper yet.")
 
 
@@ -715,8 +866,11 @@ def find_rank_list(value):
 
 def extract_roster(pcap: Path) -> list[dict]:
     streams = reassembled_server_streams(pcap)
-    key = codec_key(sample_server_frames(streams))
+    sample_frames = sample_server_frames(streams)
+    key = codec_key(sample_frames) if sample_frames else None
     for stream in streams:
+        if key is None:
+            break
         for index, marker in enumerate(stream):
             if marker != 0xA0 or index + 3 > len(stream):
                 continue
@@ -866,7 +1020,9 @@ def extract_game_data(pcap: Path, allow_partial: bool = False, analysis_archive:
     decoded_requests = 0
     decoded_responses = 0
     streams = reassembled_directional_streams(pcap)
-    key = codec_key(sample_server_frames([stream for stream_key, stream in streams if stream_key[2] == GAME_PORT]))
+    server_streams = [stream for stream_key, stream in streams if stream_key[2] == GAME_PORT]
+    sample_frames = sample_server_frames(server_streams)
+    key = codec_key(sample_frames) if sample_frames else None
     for stream_key, stream in streams:
         if stream_key[2] != GAME_PORT:
             for index, marker in enumerate(stream):
@@ -890,6 +1046,8 @@ def extract_game_data(pcap: Path, allow_partial: bool = False, analysis_archive:
                 except Exception:
                     continue
         else:
+            if key is None:
+                continue
             for index, marker in enumerate(stream):
                 if marker != 0xA0 or index + 3 > len(stream):
                     continue

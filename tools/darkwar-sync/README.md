@@ -2,7 +2,7 @@
 
 This optional Windows helper passively reads Dark War game responses for KVI Planner. It captures the game's network traffic and decodes the ranking responses; it does not use OCR, take screenshots, click, or modify the game.
 
-Current version: **1.1.0** (shown in the window title and in the EXE file properties).
+Current version: **1.1.1** (shown in the window title and in the EXE file properties).
 
 ## Network transport (December 2026 game update)
 
