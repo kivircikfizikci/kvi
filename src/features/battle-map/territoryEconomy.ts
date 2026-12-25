@@ -16,6 +16,16 @@ export const TERRITORY_STRATEGY_VERSION = 4
 
 export type TerritoryOwner = NonNullable<TerritoryBoundary['owner']>
 
+export function resolveCapitalOwner(
+  saved: TerritoryOwner | null | undefined,
+  rankTwo: StateAllianceRanking | undefined,
+  boundaries: TerritoryBoundary[],
+) {
+  // Null records a deliberate neutral assignment. Older plans omitted the field.
+  if (saved !== undefined || !rankTwo) return saved
+  return ownerForAlliance(rankTwo, boundaries)
+}
+
 export interface TerritoryIncomeRow {
   key: string
   allianceUid?: string

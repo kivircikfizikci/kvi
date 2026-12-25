@@ -90,6 +90,8 @@
 
 .territory-boundary-title span { display: flex; align-items: center; gap: 6px; color: #f4c08f; font-size: .74rem; font-weight: 800; }
 .territory-boundary-title svg { width: 14px; height: 14px; }
+.territory-boundary-title .btn { min-height: 32px; padding: 0 10px; font-size: .75rem; }
+.territory-boundary-title .btn[aria-pressed='true'] { color: #ffd1b4; border-color: #a55e31; background: #352116; }
 .territory-boundary-title small { color: #ff9e65; border: 1px solid #68422d; border-radius: 10px; padding: 2px 6px; font-size: .58rem; }
 .territory-direct-select { margin: 0 0 9px; color: #a8b3c1; font-size: .66rem; line-height: 1.45; }
 .territory-boundary-editor>label { display: flex; flex-direction: column; gap: 5px; color: #8f9bad; font-size: .67rem; }

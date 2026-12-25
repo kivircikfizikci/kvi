@@ -3,8 +3,8 @@ import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
 import { Button, NativeSelect } from '../../components/ui'
 import { db } from '../../db'
 import type { MapTower, StateAllianceRanking, TerritoryBoundary } from '../../types'
-import { clampCoordinate, exportCamera, project, TILE_HEIGHT, TILE_WIDTH, unproject, type Camera, type MapPoint, type Rect, type TerritoryPoint } from './mapGeometry'
-import { prepareTerritoryBoundaryGeometry, renderBattleMap } from './mapRenderer'
+import { CAPITAL, clampCoordinate, exportCamera, project, TILE_HEIGHT, TILE_WIDTH, unproject, type Camera, type MapPoint, type Rect, type TerritoryPoint } from './mapGeometry'
+import { fixedSpriteWidth, prepareTerritoryBoundaryGeometry, renderBattleMap } from './mapRenderer'
 import { BlackGoldBattlefield } from './BlackGoldBattlefield'
 import { capturedPositionForMember, hivePlacementForMember, type HiveMemberIdentity } from './hiveFindMe'
 import { useMapPinch, zoomMapBetween } from './useMapPinch'
@@ -14,7 +14,7 @@ import { adjustHiveArea, boundsBetween, chamberBounds, hiveAreaHandle, hiveSetti
 import { boundaryCellForPoint, cellsToRuns, paintBoundaryCell, paintBoundaryCells, paintBoundaryPath, polygonToBoundaryCells, rectangleBoundaryCells, runsToCells, upsertTerritoryBoundary, validateTerritoryCells } from './territoryBoundaries'
 import { territoryDisplayName, watchMapBuildingAssets } from './mapBuildingAssets'
 import { ACTIVE_MAP_SEASON, MAP_SEASONS, mapSeason, mergeSeasonBoundaries } from './mapSeasons'
-import { TERRITORY_GOLD_SAND_PER_HOUR, TERRITORY_STRATEGY_VERSION, optimizeTerritoryOwnership, ownerForAlliance, resetTerritoryOwnership, territoryIncomeRows, territoryAllianceColor } from './territoryEconomy'
+import { TERRITORY_GOLD_SAND_PER_HOUR, TERRITORY_STRATEGY_VERSION, optimizeTerritoryOwnership, resolveCapitalOwner, resetTerritoryOwnership, territoryIncomeRows, territoryAllianceColor } from './territoryEconomy'
 import './battle-map.css'
 import './territory-map.css'
 import './hive-planner.css'
@@ -92,13 +92,16 @@ function GameMap({ hiveMode, canEdit, currentMember, publicViewer = false }: {
   const [boundaryOwnerId, setBoundaryOwnerId] = useState('neutral')
   const [boundaryColor, setBoundaryColor] = useState('#38bdf8')
   const [allianceOptions, setAllianceOptions] = useState<StateAllianceRanking[]>([])
-  const [capitalOwner, setCapitalOwner] = useState<TerritoryBoundary['owner']>()
+  const [storedCapitalOwner, setCapitalOwner] = useState<TerritoryBoundary['owner'] | null>()
+  const capitalOwner = storedCapitalOwner ?? undefined
   const [ownershipStatus, setOwnershipStatus] = useState<'generated' | 'reset'>()
   const [buildingAssetRevision, setBuildingAssetRevision] = useState(0)
   const [boundaryEditingEnabled, setBoundaryEditingEnabled] = useState(false)
   const isKviBoundaryAdmin = canEdit &&
     (currentMember?.uid === KVI_BOUNDARY_ADMIN_UID || currentMember?.id === KVI_BOUNDARY_ADMIN_UID)
+  const capitalSelected = boundaryTerritoryId === CAPITAL.id
   const boundaryTerritory = territories.find(item => item.id === boundaryTerritoryId) ?? territories[0]
+  const selectedBuilding = capitalSelected ? CAPITAL : boundaryTerritory
   const hiveTowers = useMemo(() => {
     const players = new Map(hive.roster.map(player => [player.id, player]))
     return hive.placements.map(placement => ({
@@ -176,7 +179,7 @@ function GameMap({ hiveMode, canEdit, currentMember, publicViewer = false }: {
         const rankedAlliances = snapshot?.allianceRanking ?? []
         const rankTwo = rankedAlliances.find(alliance => alliance.rank === 2) ?? rankedAlliances[1]
         const resolvedCapitalOwner = ownershipEnabled
-          ? plan?.capitalOwner ?? (rankTwo ? ownerForAlliance(rankTwo, mergedBoundaries) : undefined)
+          ? resolveCapitalOwner(plan?.capitalOwner, rankTwo, mergedBoundaries)
           : undefined
         const shouldOptimize = ownershipEnabled &&
           plan?.ownershipStatus !== 'reset' && (plan?.ownershipSeasonId !== activeSeason.id ||
@@ -315,6 +318,13 @@ function GameMap({ hiveMode, canEdit, currentMember, publicViewer = false }: {
   function territoryAtPointer(event: PointerEvent<HTMLCanvasElement>) {
     const box = event.currentTarget.getBoundingClientRect()
     const sx = event.clientX - box.left, sy = event.clientY - box.top
+    if (ownershipEnabled) {
+      const center = project(CAPITAL, camera, size.width, size.height)
+      const width = fixedSpriteWidth('capital', camera.zoom)
+      const labelY = center.y + width * .34
+      if (Math.hypot(center.x - sx, center.y - sy) <= width / 2 ||
+          Math.hypot(center.x - sx, labelY - sy) <= 18) return CAPITAL
+    }
     return territories.map(territory => ({ territory, point: project(territory, camera, size.width, size.height) }))
       .map(item => ({ ...item, distance: Math.hypot(item.point.x - sx, item.point.y - sy) }))
       .filter(item => item.distance <= 18).sort((a, b) => a.distance - b.distance)[0]?.territory
@@ -343,7 +353,7 @@ function GameMap({ hiveMode, canEdit, currentMember, publicViewer = false }: {
     if (!hiveMode && canEdit && !middle && event.button === 0 && !event.shiftKey) {
       const territory = territoryAtPointer(event)
       if (territory) {
-        if (isKviBoundaryAdmin && boundaryEditingEnabled) activateBoundaryTerritory(territory)
+        if ('level' in territory && isKviBoundaryAdmin && boundaryEditingEnabled) activateBoundaryTerritory(territory)
         else selectBoundaryTerritory(territory)
         drag.current = null
         return
@@ -478,10 +488,10 @@ function GameMap({ hiveMode, canEdit, currentMember, publicViewer = false }: {
     }))
   }
 
-  function savedOwnerKey(boundary?: TerritoryBoundary) {
-    if (!boundary?.owner) return 'neutral'
-    const alliance = allianceOptions.find(item => item.uid === boundary.owner?.allianceUid ||
-      (item.tag === boundary.owner?.tag && item.name === boundary.owner?.name))
+  function savedOwnerKey(owner?: TerritoryBoundary['owner']) {
+    if (!owner) return 'neutral'
+    const alliance = allianceOptions.find(item => (owner.allianceUid && item.uid === owner.allianceUid) ||
+      (item.tag === owner.tag && item.name === owner.name))
     return alliance ? allianceKey(alliance) : 'neutral'
   }
 
@@ -501,19 +511,19 @@ function GameMap({ hiveMode, canEdit, currentMember, publicViewer = false }: {
     setBoundaryDraft(boundaryCells(saved))
     setBoundaryHistory([])
     setBoundaryError(undefined)
-    setBoundaryOwnerId(savedOwnerKey(saved))
+    setBoundaryOwnerId(savedOwnerKey(saved?.owner))
     setBoundaryColor(saved?.owner?.color ?? '#38bdf8')
     setBoundaryMode(saved ? 'edit' : 'draw')
   }
 
-  function selectBoundaryTerritory(territory: TerritoryPoint) {
-    const saved = boundaries.find(item => item.territoryId === territory.id)
+  function selectBoundaryTerritory(territory: TerritoryPoint | typeof CAPITAL) {
+    const owner = territory === CAPITAL ? capitalOwner : boundaries.find(item => item.territoryId === territory.id)?.owner
     setBoundaryTerritoryId(territory.id)
     setBoundaryDraft([])
     setBoundaryHistory([])
     setBoundaryError(undefined)
-    setBoundaryOwnerId(savedOwnerKey(saved))
-    setBoundaryColor(saved?.owner?.color ?? '#38bdf8')
+    setBoundaryOwnerId(savedOwnerKey(owner))
+    setBoundaryColor(owner?.color ?? '#38bdf8')
     setBoundaryMode('idle')
   }
 
@@ -552,9 +562,8 @@ function GameMap({ hiveMode, canEdit, currentMember, publicViewer = false }: {
     setBoundaryError(undefined)
     setBoundaryOwnerId(id)
     if (id === 'neutral') return
-    const selectedAlliance = allianceOptions.find(item => allianceKey(item) === id)
-    const existingColor = boundaries.find(item => item.owner && selectedAlliance &&
-      (item.owner.allianceUid === selectedAlliance.uid || item.owner.tag === selectedAlliance.tag))?.owner?.color
+    const existingColor = savedOwnerKey(capitalOwner) === id ? capitalOwner?.color :
+      boundaries.find(item => savedOwnerKey(item.owner) === id)?.owner?.color
     setBoundaryColor(existingColor ?? defaultAllianceColor(id))
   }
 
@@ -563,13 +572,18 @@ function GameMap({ hiveMode, canEdit, currentMember, publicViewer = false }: {
     return alliance ? { allianceUid: alliance.uid || undefined, name: alliance.name, tag: alliance.tag, color: boundaryColor } : undefined
   }
 
-  async function persistBoundaries(next: TerritoryBoundary[], updatedAt: string, status: 'generated' | 'reset' = ownershipStatus ?? 'generated') {
+  async function persistBoundaries(
+    next: TerritoryBoundary[], updatedAt: string,
+    status: 'generated' | 'reset' = ownershipStatus ?? 'generated',
+    nextCapitalOwner: TerritoryBoundary['owner'] | null = storedCapitalOwner,
+  ) {
     if (!ownershipEnabled) return
     await db.territoryBoundaryPlans.put({
-      id: 'primary', boundaries: next, updatedAt, capitalOwner,
+      id: 'primary', boundaries: next, updatedAt, capitalOwner: nextCapitalOwner,
       ownershipSeasonId: activeSeason.id, ownershipStrategyVersion: TERRITORY_STRATEGY_VERSION, ownershipStatus: status,
     })
     setBoundaries(next)
+    setCapitalOwner(nextCapitalOwner)
     setOwnershipStatus(status)
     window.dispatchEvent(new Event('planner-local-change'))
   }
@@ -584,19 +598,22 @@ function GameMap({ hiveMode, canEdit, currentMember, publicViewer = false }: {
     if (!window.confirm('Reset all Level 1–5 territory ownership? Level 6 territories and the Capital will remain fixed.')) return
     const next = resetTerritoryOwnership(territories, boundaries)
     await persistBoundaries(next, new Date().toISOString(), 'reset')
-    const selected = next.find(item => item.territoryId === boundaryTerritoryId)
+    const selected = capitalSelected ? capitalOwner : next.find(item => item.territoryId === boundaryTerritoryId)?.owner
     setBoundaryOwnerId(savedOwnerKey(selected))
-    setBoundaryColor(selected?.owner?.color ?? '#38bdf8')
+    setBoundaryColor(selected?.color ?? '#38bdf8')
   }
 
   async function saveBoundaryOwnership() {
     const saved = boundaries.find(item => item.territoryId === boundaryTerritoryId)
-    if (!saved) return
+    if (!saved && !capitalSelected) return
     const updatedAt = new Date().toISOString(), owner = selectedAllianceOwner()
     const recolored = owner ? boundaries.map(item => sameTerritoryOwner(item.owner, owner)
       ? { ...item, owner: { allianceUid: item.owner!.allianceUid, name: item.owner!.name, tag: item.owner!.tag, color: owner.color }, updatedAt } : item) : boundaries
-    const next = upsertTerritoryBoundary(recolored, { ...saved, owner, updatedAt })
-    await persistBoundaries(next, updatedAt)
+    if (capitalSelected) {
+      await persistBoundaries(recolored, updatedAt, ownershipStatus, owner ?? null)
+    } else if (saved) {
+      await persistBoundaries(upsertTerritoryBoundary(recolored, { ...saved, owner, updatedAt }), updatedAt)
+    }
   }
 
   async function saveBoundary() {
@@ -710,6 +727,7 @@ function GameMap({ hiveMode, canEdit, currentMember, publicViewer = false }: {
       {canEdit && ownershipEnabled && <section className="territory-boundary-editor">
         <div className="territory-boundary-title">
           <span><Pencil />Territory Control</span>
+          <Button variant="secondary" aria-pressed={capitalSelected} onClick={() => selectBoundaryTerritory(CAPITAL)}>Capital</Button>
         </div>
         <p className="territory-direct-select">Select a territory building on the map to update its occupying alliance.</p>
         <div className="territory-owner-fields">
@@ -727,18 +745,20 @@ function GameMap({ hiveMode, canEdit, currentMember, publicViewer = false }: {
           </label>
         </div>
         <div className="territory-boundary-status">
-          <strong>{boundaryTerritory.name}</strong>
-          <span>X:{boundaryTerritory.x} · Y:{boundaryTerritory.y} · {hasSavedBoundary ? 'Boundary saved' : 'Not drawn'} · {boundaryOwnerId === 'neutral' ? 'Neutral' : 'Occupied'}</span>
+          <strong>{selectedBuilding.name}</strong>
+          <span>X:{selectedBuilding.x} · Y:{selectedBuilding.y} · {capitalSelected ? '+1,500 Gold Sand/h' : hasSavedBoundary ? 'Boundary saved' : 'Not drawn'} · {boundaryOwnerId === 'neutral' ? 'Neutral' : 'Occupied'}</span>
         </div>
         <div className="territory-ownership-action">
-          <Button variant="secondary" disabled={!hasSavedBoundary} onClick={() => void saveBoundaryOwnership()}><Save />Save ownership</Button>
+          <Button variant="secondary" disabled={!capitalSelected && !hasSavedBoundary} onClick={() => void saveBoundaryOwnership()}><Save />Save ownership</Button>
         </div>
         {boundaryMode === 'idle' && boundaryError && <div className="territory-boundary-error">{boundaryError}</div>}
         {isKviBoundaryAdmin && boundaryEditingEnabled && (boundaryMode === 'idle' ? <div className="territory-boundary-actions boundary-unlocked-actions">
           {activeSeason.id === 'season-2' && <Button onClick={() => void optimizeOwnership()} disabled={!allianceOptions.length}><Sparkles />Optimize ownership</Button>}
-          <Button onClick={() => beginBoundary('draw')}><Pencil />Draw new</Button>
-          <Button variant="secondary" disabled={!hasSavedBoundary} onClick={() => beginBoundary('edit')}>Edit boundary</Button>
-          <Button variant="secondary" disabled={!hasSavedBoundary} onClick={() => void deleteBoundary()}><Trash2 />Delete</Button>
+          {!capitalSelected && <>
+            <Button onClick={() => beginBoundary('draw')}><Pencil />Draw new</Button>
+            <Button variant="secondary" disabled={!hasSavedBoundary} onClick={() => beginBoundary('edit')}>Edit boundary</Button>
+            <Button variant="secondary" disabled={!hasSavedBoundary} onClick={() => void deleteBoundary()}><Trash2 />Delete</Button>
+          </>}
           {activeSeason.id === 'season-2' && <Button className="territory-reset-ownership" variant="secondary" onClick={() => void resetOwnership()}><RotateCcw />Reset territory ownership</Button>}
           {activeSeason.id === 'season-2' && <p className="territory-reset-note">Automatic plans use up to 6 territories. Manual technology expansion can assign a 7th territory.</p>}
           {activeSeason.id === 'season-2' && <p className="territory-reset-note">Capture routes start at Level 1. Low-level territories may be released after higher levels unlock.</p>}

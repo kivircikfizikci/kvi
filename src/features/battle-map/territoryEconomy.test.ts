@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { StateAllianceRanking, TerritoryBoundary } from '../../types'
 import type { TerritoryPoint } from './mapGeometry'
-import { MAX_TERRITORIES_PER_ALLIANCE, buildTerritoryAdjacency, optimizeTerritoryOwnership, resetTerritoryOwnership, territoryIncomeRows } from './territoryEconomy'
+import { MAX_TERRITORIES_PER_ALLIANCE, buildTerritoryAdjacency, optimizeTerritoryOwnership, resolveCapitalOwner, resetTerritoryOwnership, territoryIncomeRows } from './territoryEconomy'
 import { mapSeason } from './mapSeasons'
 
 const alliance = (rank: number, tag: string): StateAllianceRanking => ({
@@ -41,6 +41,19 @@ describe('Season 2 territory economy', () => {
       while (pending.length) for (const neighbor of graph.get(pending.shift()!) ?? []) if (ids.includes(neighbor) && !visited.has(neighbor)) { visited.add(neighbor); pending.push(neighbor) }
       expect(visited.size).toBe(ids.length)
     }
+  })
+
+  it('keeps a transferred or neutral Capital after reloading the saved plan', () => {
+    const ranked = [alliance(1, 'A'), alliance(2, 'B')]
+    const income = (saved: ReturnType<typeof resolveCapitalOwner>) => {
+      const plan = JSON.parse(JSON.stringify({ capitalOwner: saved }))
+      const capital = resolveCapitalOwner(plan.capitalOwner, ranked[1], boundaries)
+      const rows = territoryIncomeRows(territories, boundaries, ranked, capital ?? undefined)
+      return ranked.map(item => rows.find(row => row.tag === item.tag)?.capitalIncome)
+    }
+    expect(income(undefined)).toEqual([0, 1500])
+    expect(income(owner('A'))).toEqual([1500, 0])
+    expect(income(null)).toEqual([0, 0])
   })
 
   it('adds Capital income without counting it as a territory', () => {

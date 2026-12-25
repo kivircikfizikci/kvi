@@ -159,7 +159,7 @@ function territorySpriteWidth(territory:TerritoryPoint,zoom:number){
   void territory
   return structureSpriteWidth(zoom)
 }
-function fixedSpriteWidth(type:'capital'|'armory'|'turret',zoom:number){
+export function fixedSpriteWidth(type:'capital'|'armory'|'turret',zoom:number){
   const factor=type==='capital'?2.2:type==='armory'?2:.75
   const maximum=type==='capital'?240:type==='armory'?190:56
   return Math.min(maximum,ICON_BADGE_HEIGHT*levelBadgeScale(zoom)*factor*iconZoomGrowth(zoom))
