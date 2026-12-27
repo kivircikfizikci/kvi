@@ -7,7 +7,7 @@ import { centeredCellBounds, cellsToRuns } from './territoryBoundaries'
 import { mapBuildingImage, territoryAssetKey, territoryDisplayName, type MapBuildingAssetKey } from './mapBuildingAssets'
 import type { MapSeasonStructure } from './mapSeasons'
 
-type RenderTower = MapTower & { totalPower?: number }
+type RenderTower = MapTower & { totalPower?: number; departed?: boolean }
 
 interface RenderOptions {
   selectedId?: string | null
@@ -568,7 +568,12 @@ export function renderBattleMap(ctx:CanvasRenderingContext2D,w:number,h:number,c
       options.hive.invalidChamber ? '#f48982' : '#a6eb8e')
     if (editing) drawHiveAreaHandles(ctx, camera, w, h, box)
   }
-  for(const t of visibleTowers){area(ctx,camera,w,h,t.x-1,t.x+1,t.y-1,t.y+1,t.id===options.selectedId?'rgba(87,180,255,.3)':'rgba(74,146,210,.18)',t.id===options.selectedId?'#7dd3fc':t.color)}
+  for (const tower of visibleTowers) {
+    const selected = tower.id === options.selectedId
+    const fill = tower.departed ? 'rgba(255,60,70,.38)' : selected ? 'rgba(87,180,255,.3)' : 'rgba(74,146,210,.18)'
+    const stroke = selected && !tower.departed ? '#7dd3fc' : tower.color
+    area(ctx, camera, w, h, tower.x-1, tower.x+1, tower.y-1, tower.y+1, fill, stroke)
+  }
   const scale=Math.max(.72,Math.min(1.35,camera.zoom*5))
   const fixed=(options.exportMode?[...TURRETS,CAPITAL]:[...ARMORIES,...TURRETS,CAPITAL]).sort((a,b)=>b.y-a.y||a.x-b.x)
   for(const b of fixed){
@@ -588,6 +593,7 @@ export function renderBattleMap(ctx:CanvasRenderingContext2D,w:number,h:number,c
   for(const t of sortedTowers){
     const p=project(t,camera,w,h)
     const markerScale = options.hive ? Math.min(scale, camera.zoom * 5.5) : scale
+    const markerColor = t.id === options.selectedId && !t.departed ? '#bceaff' : t.color
     if (options.hive?.showPower && t.totalPower != null) {
       if (!showHiveLabels) {
         drawHivePowerBadge(ctx, p, t.totalPower, camera.zoom)
@@ -595,10 +601,10 @@ export function renderBattleMap(ctx:CanvasRenderingContext2D,w:number,h:number,c
       }
       const compactScale = Math.min(markerScale * .55, (plotHeight - 38) / 28)
       drawPlayerMarker(ctx, p.x, p.y + plotHeight / 2 - 3 - 11 * compactScale,
-        t.id === options.selectedId ? '#bceaff' : t.color, compactScale, true)
+        markerColor, compactScale, true)
       continue
     }
-    drawPlayerMarker(ctx,p.x,p.y + (showHiveLabels ? 14 : 0),t.id===options.selectedId?'#bceaff':t.color,
+    drawPlayerMarker(ctx,p.x,p.y + (showHiveLabels ? 14 : 0),markerColor,
       showHiveLabels ? markerScale * .55 : markerScale,showPlayerDetails)
   }
   if (chamber) {
@@ -665,11 +671,11 @@ function drawHivePowerBadge(ctx: CanvasRenderingContext2D, point: MapPoint, powe
   ctx.restore()
 }
 
-function drawHiveShelterLabel(ctx: CanvasRenderingContext2D, point: MapPoint, tower: MapTower, zoom: number, selected: boolean, power?: number) {
+function drawHiveShelterLabel(ctx: CanvasRenderingContext2D, point: MapPoint, tower: RenderTower, zoom: number, selected: boolean, power?: number) {
   const width = 3 * TILE_WIDTH * zoom - 6
   const top = point.y - 1.5 * TILE_HEIGHT * zoom + 3
   ctx.save()
-  ctx.fillStyle = selected ? '#254a5f' : '#101922'
+  ctx.fillStyle = tower.departed ? '#791f2b' : selected ? '#254a5f' : '#101922'
   ctx.beginPath()
   ctx.roundRect(point.x - width / 2, top, width, power == null ? 25 : 35, 3)
   ctx.fill()

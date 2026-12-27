@@ -203,6 +203,11 @@ const tr: Messages = {
   'Part of this hive area is in the gray zone, where shields are unavailable.': 'Bu kovan alanının bir bölümü kalkan kullanılamayan gri bölgede.',
   'Clear placements': 'Yerleşimleri temizle',
   'Manual placement': 'Manuel yerleştirme',
+  'Not on map': 'Haritada olmayanlar',
+  'On map': 'Haritadakiler',
+  'Left the alliance': 'İttifaktan ayrıldı',
+  'Remove from map': 'Haritadan kaldır',
+  'Former member removed from the map.': 'İttifaktan ayrılan üye haritadan kaldırıldı.',
   'Select an alliance member': 'Bir ittifak üyesi seç',
   'Place on map': 'Haritaya yerleştir',
   'Generate & save': 'Oluştur ve kaydet',
@@ -625,7 +630,7 @@ const originalText = new WeakMap<Text, string>()
 const appliedText = new WeakMap<Text, string>()
 const originalAttributes = new WeakMap<Element, Map<string, string>>()
 const appliedAttributes = new WeakMap<Element, Map<string, string>>()
-const translatedAttributes = ['placeholder', 'aria-label', 'title'] as const
+const translatedAttributes = ['placeholder', 'aria-label', 'title', 'label'] as const
 const userContentSelector = [
   '.alliance-player-name',
   '.player-title strong',

@@ -24,13 +24,15 @@ export function HivePanel({ hive, focus, member, onFindMe, findMessage }: {
   findMessage?: string
 }) {
   const { bounds, chamber, layout } = hive.settings
-  const players = new Map(hive.roster.map(player => [player.id, player]))
+  const { members, selectedShelter, formerMember } = hive
+  const placedIds = new Set(hive.placements.map(placement => placement.playerId))
   const roster = [...hive.roster].sort((a, b) => a.name.localeCompare(b.name))
-  const selectedShelter = hive.placements.find(placement => placement.playerId === hive.selectedId)
+  const unplaced = roster.filter(player => !placedIds.has(player.id))
+  const placed = roster.filter(player => placedIds.has(player.id))
   return <aside className="map-sidebar hive-sidebar">
     <header>
       <h2>Hive Planner</h2>
-      <span>Frankenstein placements · {hive.placements.length}/{Math.min(hive.roster.length, MAX_PLAYERS)} members</span>
+      <span>Frankenstein placements · {placed.length}/{Math.min(hive.roster.length, MAX_PLAYERS)} members</span>
     </header>
     <section className="hive-find-me">
       <Button variant="secondary" disabled={!member} onClick={onFindMe}><LocateFixed />Find my position</Button>
@@ -65,19 +67,24 @@ export function HivePanel({ hive, focus, member, onFindMe, findMessage }: {
         </div>
         <label htmlFor="hive-manual-player">Manual placement</label>
         <NativeSelect id="hive-manual-player" disabled={!hive.editable} value={hive.selectedId ?? ''}
+          className={hive.selectedId && !selectedShelter ? 'hive-unplaced' : undefined}
           onChange={event => {
             hive.setSelectedId(event.target.value || undefined)
             hive.setMode(event.target.value ? 'shelter' : 'pan')
           }}>
           <option value="">Select an alliance member</option>
-          {roster.map(player => <option key={player.id} value={player.id}>{player.name}</option>)}
-          {selectedShelter && !players.has(selectedShelter.playerId) &&
-            <option value={selectedShelter.playerId}>{selectedShelter.name}</option>}
+          {unplaced.length > 0 && <optgroup label="Not on map">
+            {unplaced.map(player => <option className="hive-unplaced" key={player.id} value={player.id}>{player.name}</option>)}
+          </optgroup>}
+          {placed.length > 0 && <optgroup label="On map">
+            {placed.map(player => <option key={player.id} value={player.id}>{player.name}</option>)}
+          </optgroup>}
+          {formerMember && <option disabled value={formerMember.playerId}>{formerMember.name}</option>}
         </NativeSelect>
         <div className="hive-actions">
-          <Button variant="secondary" disabled={!hive.editable || !hive.selectedId} aria-pressed={hive.mode === 'shelter'}
+          <Button variant="secondary" disabled={!hive.editable || !hive.selectedId || !!formerMember} aria-pressed={hive.mode === 'shelter'}
             onClick={() => hive.setMode(hive.mode === 'shelter' ? 'pan' : 'shelter')}><MapPin />Place on map</Button>
-          {selectedShelter?.manual && <Button variant="secondary" disabled={!hive.editable} onClick={hive.releaseShelter}>
+          {selectedShelter?.manual && !formerMember && <Button variant="secondary" disabled={!hive.editable} onClick={hive.releaseShelter}>
             <Unlock />Release shelter
           </Button>}
         </div>
@@ -101,16 +108,18 @@ export function HivePanel({ hive, focus, member, onFindMe, findMessage }: {
     <section className="tower-list hive-roster">
       <h3>Planned shelters <span>{hive.placements.length}</span></h3>
       {hive.placements.map(placement => {
-        const player = players.get(placement.playerId)
+        const player = members.get(placement.playerId)
+        const departed = hive.rosterLoaded && !player
         return <button key={placement.playerId} type="button" className={hive.selectedId === placement.playerId ? 'active' : ''}
           aria-pressed={hive.selectedId === placement.playerId} onClick={() => {
             hive.setSelectedId(placement.playerId)
+            if (departed) hive.setMode('pan')
             focus(placement)
           }}>
-          <i className={placement.manual ? 'hive-manual-marker' : undefined} />
+          <i className={departed ? 'hive-former-marker' : placement.manual ? 'hive-manual-marker' : undefined} />
           <span><strong>{player?.name ?? placement.name}{player && ` (${formatPower(player.totalPower)})`}</strong>
             <small>X:{placement.x} · Y:{placement.y}{placement.manual && ' · Pinned'}{intersectsShieldZone(shelterBounds(placement)) && ' · Shield unavailable'}</small></span>
-          {placement.manual ? <Lock /> : <MapPin />}
+          {departed ? <Trash2 /> : placement.manual ? <Lock /> : <MapPin />}
         </button>
       })}
     </section>

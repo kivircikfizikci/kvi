@@ -103,13 +103,17 @@ function GameMap({ hiveMode, canEdit, currentMember, publicViewer = false }: {
   const boundaryTerritory = territories.find(item => item.id === boundaryTerritoryId) ?? territories[0]
   const selectedBuilding = capitalSelected ? CAPITAL : boundaryTerritory
   const hiveTowers = useMemo(() => {
-    const players = new Map(hive.roster.map(player => [player.id, player]))
-    return hive.placements.map(placement => ({
-      ...placement, id: placement.playerId, name: players.get(placement.playerId)?.name ?? placement.name,
-      totalPower: players.get(placement.playerId)?.totalPower,
-      color: placement.manual ? '#f1b968' : '#67c5ea', createdAt: '', updatedAt: '',
-    }))
-  }, [hive.placements, hive.roster])
+    return hive.placements.map(placement => {
+      const player = hive.members.get(placement.playerId)
+      const departed = hive.rosterLoaded && !player
+      return {
+        ...placement, id: placement.playerId, name: player?.name ?? placement.name,
+        totalPower: player?.totalPower, departed,
+        color: departed ? '#ff545d' : placement.manual ? '#f1b968' : '#67c5ea',
+        createdAt: '', updatedAt: '',
+      }
+    })
+  }, [hive.placements, hive.members, hive.rosterLoaded])
   const visibleTowers = hiveMode
     ? myPosition && !hive.placements.some(placement => placement.playerId === myPosition.id)
       ? [...hiveTowers, myPosition] : hiveTowers
@@ -828,6 +832,12 @@ function GameMap({ hiveMode, canEdit, currentMember, publicViewer = false }: {
           onPointerCancel={cancelGesture}
           onLostPointerCapture={cancelGesture}
         />
+        {hiveMode && hive.formerMember && <div className="hive-former-action">
+          <span><strong>{hive.formerMember.name}</strong><small>Left the alliance</small></span>
+          {hive.canEdit && <Button variant="danger" disabled={!hive.editable} onClick={hive.removeFormerMember}>
+            <Trash2 />Remove from map
+          </Button>}
+        </div>}
       </div>
     </section>
   </main>

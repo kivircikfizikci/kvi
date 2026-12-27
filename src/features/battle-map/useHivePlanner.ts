@@ -1,5 +1,5 @@
 import { liveQuery } from 'dexie'
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { db } from '../../db'
 import { usePlannerStore } from '../../store/usePlannerStore'
 import type { HiveLayout, HivePlan } from '../../types'
@@ -12,6 +12,7 @@ type HiveUndo = { saved?: HivePlan; draft?: HiveDraft; expected?: string }
 
 export function useHivePlanner(canEdit: boolean, enabled: boolean) {
   const roster = usePlannerStore(state => state.players)
+  const rosterLoaded = usePlannerStore(state => state.loaded)
   const [saved, setSaved] = useState<HivePlan>()
   const [draft, setDraft] = useState<HiveDraft>()
   const [ready, setReady] = useState(false)
@@ -22,7 +23,11 @@ export function useHivePlanner(canEdit: boolean, enabled: boolean) {
   const [history, setHistory] = useState<HiveUndo[]>([])
   const settings = draft ?? saved ?? DEFAULT_HIVE
   const placements = draft?.placements ?? saved?.placements ?? []
-  const editable = canEdit && enabled && ready && !saving
+  const members = useMemo(() => new Map(roster.map(player => [player.id, player])), [roster])
+  const selectedShelter = placements.find(placement => placement.playerId === selectedId)
+  const formerMember = rosterLoaded && selectedShelter && !members.has(selectedShelter.playerId)
+    ? selectedShelter : undefined
+  const editable = canEdit && enabled && ready && rosterLoaded && !saving
   const canUndo = editable && history.length > 0 && history.at(-1)?.expected === saved?.updatedAt
 
   useEffect(() => {
@@ -178,6 +183,19 @@ export function useHivePlanner(canEdit: boolean, enabled: boolean) {
       'Shelter released. The next generation can move it.')
   }
 
+  function removeFormerMember() {
+    if (!editable || !formerMember) return
+    const remaining = placements.filter(placement => placement.playerId !== formerMember.playerId)
+    setSelectedId(undefined)
+    if (draft) {
+      recordUndo(saved?.updatedAt)
+      setDraft({ ...draft, placements: remaining })
+      setMode('pan')
+      return
+    }
+    savePlacements(remaining, 'Former member removed from the map.')
+  }
+
   function placeChamber(point: MapPoint) {
     if (!editable || (point.x === settings.chamber.x && point.y === settings.chamber.y)) return
     const next = { layout: settings.layout, bounds: settings.bounds, chamber: point }
@@ -205,10 +223,15 @@ export function useHivePlanner(canEdit: boolean, enabled: boolean) {
       placeChamber(point)
       return
     }
+    const tile = { minX: point.x, maxX: point.x, minY: point.y, maxY: point.y }
+    const clicked = placements.find(placement => overlaps(shelterBounds(placement), tile))
+    if (clicked && rosterLoaded && !members.has(clicked.playerId)) {
+      setSelectedId(clicked.playerId)
+      setMode('pan')
+      return
+    }
     if (mode === 'shelter' && editable && selectedId) {
-      const existing = placements.find(placement => placement.playerId === selectedId)
-      const player = roster.find(member => member.id === selectedId)
-      const name = player?.name ?? existing?.name
+      const name = members.get(selectedId)?.name
       if (!name) return
       const issue = hiveSettingsError(settings)
       if (issue) {
@@ -223,12 +246,12 @@ export function useHivePlanner(canEdit: boolean, enabled: boolean) {
       }
       return
     }
-    const tile = { minX: point.x, maxX: point.x, minY: point.y, maxY: point.y }
-    setSelectedId(placements.find(placement => overlaps(shelterBounds(placement), tile))?.playerId)
+    setSelectedId(clicked?.playerId)
   }
 
   return {
-    roster, settings, placements, ready, canEdit, editable, mode, setMode, selectedId, setSelectedId, feedback,
+    roster, rosterLoaded, members, selectedShelter, formerMember, removeFormerMember,
+    settings, placements, ready, canEdit, editable, mode, setMode, selectedId, setSelectedId, feedback,
     selectLayout, selectArea, editArea, chooseTile, placeChamber, generate, canUndo, undo, clearPlacements, releaseShelter,
     canClear: editable && Boolean(placements.length || saved?.placements.length),
     cancelDraft: () => {

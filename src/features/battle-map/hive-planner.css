@@ -69,6 +69,36 @@
 .hive-warning { background: #322719; color: #ffd7a1; }
 .hive-roster button i { background: #67c5ea; }
 .hive-roster button i.hive-manual-marker { background: #f1b968; }
+.hive-roster button i.hive-former-marker { background: #ff545d; }
+.hive-controls #hive-manual-player.hive-unplaced,
+.hive-controls #hive-manual-player option.hive-unplaced {
+  background: #174536;
+  color: #c0ffdf;
+  border-color: #50c995;
+}
+#hive-manual-player optgroup, #hive-manual-player option {
+  background: #101922;
+  color: #e3e9f1;
+}
+.hive-former-action {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100% - 24px);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px;
+  border: 1px solid #ff545d;
+  border-radius: 8px;
+  background: #25151c;
+  box-shadow: 0 4px 16px #0006;
+}
+.hive-former-action span { min-width: 0; overflow-wrap: anywhere; }
+.hive-former-action small { display: block; color: #ffacb2; }
+.hive-former-action .btn { flex-shrink: 0; }
 .map-toolbar .hive-power-toggle[aria-pressed='true'] {
   color: #ffe1b4;
   border-color: #b68547;
