@@ -21,7 +21,7 @@ interface RenderOptions {
   goldSandRates?: Record<number, number>
   territoryBoundaries?: TerritoryBoundary[]
   territoryEditor?: { territoryId: string; cells: MapPoint[]; cellSize: number; active: boolean }
-  hive?: { bounds: Rect; chamber: MapPoint; preview?: HiveAreaChange; chamberPreview?: MapPoint; invalidChamber?: boolean; editing?: boolean; showPower?: boolean }
+  hive?: { bounds: Rect; chamber: MapPoint; preview?: HiveAreaChange; chamberPreview?: MapPoint; invalidChamber?: boolean; invalidShelter?: MapPoint; editing?: boolean; showPower?: boolean }
 }
 const polygon=(ctx:CanvasRenderingContext2D,points:{x:number;y:number}[])=>{ctx.beginPath();points.forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y));ctx.closePath()}
 function drawScaledLabel(ctx:CanvasRenderingContext2D,point:MapPoint,scale:number,draw:(localPoint:MapPoint)=>void){
@@ -606,6 +606,10 @@ export function renderBattleMap(ctx:CanvasRenderingContext2D,w:number,h:number,c
     }
     drawPlayerMarker(ctx,p.x,p.y + (showHiveLabels ? 14 : 0),markerColor,
       showHiveLabels ? markerScale * .55 : markerScale,showPlayerDetails)
+  }
+  if (options.hive?.invalidShelter) {
+    const { x, y } = options.hive.invalidShelter
+    area(ctx, camera, w, h, x-1, x+1, y-1, y+1, 'rgba(255,60,70,.38)', '#ff545d')
   }
   if (chamber) {
     const { x, y } = chamber

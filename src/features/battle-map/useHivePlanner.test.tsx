@@ -37,6 +37,41 @@ it('removes just the selected former member and restores their shelter on undo',
     expect(hive.formerMember).toBeUndefined()
   } finally {
     act(() => root.unmount())
+    await db.hivePlans.clear()
+    vi.unstubAllGlobals()
+  }
+})
+
+it('swaps two shelters in one undo step and rejects a resize that would cut off a shelter', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  const roster = seedPlayers().slice(0, 2)
+  const placements = roster.map((player, index) => ({
+    playerId: player.id, name: player.name, x: 495 + index * 3, y: 402,
+  }))
+  const root = createRoot(document.createElement('div'))
+  let hive!: ReturnType<typeof useHivePlanner>
+  function Planner() {
+    hive = useHivePlanner(true, true)
+    return null
+  }
+  try {
+    usePlannerStore.setState({ players: roster, loaded: true })
+    await db.hivePlans.put({ ...DEFAULT_HIVE, id: 'primary', placements, updatedAt: '2026-12-25' })
+    await act(async () => root.render(<Planner />))
+    await vi.waitFor(() => expect(hive.ready).toBe(true))
+    act(() => hive.dragShelter(placements[0].playerId, placements[1], placements[1].playerId))
+    await vi.waitFor(() => expect(hive.canUndo).toBe(true))
+    expect(hive.placements.map(item => [item.x, item.manual])).toEqual([[498, true], [495, true]])
+    act(() => hive.editArea({ bounds: { ...DEFAULT_HIVE.bounds, minX: 495 } }))
+    expect(hive.feedback?.error).toBe(true)
+    expect(hive.settings.bounds).toEqual(DEFAULT_HIVE.bounds)
+    await act(async () => hive.undo())
+    expect(hive.placements).toEqual(placements)
+    act(() => hive.dragShelter(placements[0].playerId, { x: 506, y: 410 }))
+    await vi.waitFor(() => expect(hive.canUndo).toBe(true))
+    expect(hive.placements[0]).toMatchObject({ x: 506, y: 410, manual: true })
+  } finally {
+    act(() => root.unmount())
     await db.delete()
     vi.unstubAllGlobals()
   }

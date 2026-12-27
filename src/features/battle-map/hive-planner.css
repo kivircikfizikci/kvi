@@ -99,6 +99,24 @@
 .hive-former-action span { min-width: 0; overflow-wrap: anywhere; }
 .hive-former-action small { display: block; color: #ffacb2; }
 .hive-former-action .btn { flex-shrink: 0; }
+.hive-area-grip {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  width: 40px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  border: 1px solid #ffc56a;
+  border-radius: 6px;
+  color: #ffd99c;
+  background: #37261d;
+}
+.hive-area-grip svg { width: 18px; height: 18px; }
+.hive-pin-action { top: auto; bottom: 12px; border-color: #e7b15f; background: #201b15; }
+.hive-shell .map-toolbar button[aria-pressed="true"] { border-color: #e7b15f; color: #ffd99c; }
+.hive-shell .map-toolbar > div { flex-wrap: wrap; }
+.hive-shell .map-toolbar { height: auto; min-height: 52px; padding-block: 6px; }
 .map-toolbar .hive-power-toggle[aria-pressed='true'] {
   color: #ffe1b4;
   border-color: #b68547;

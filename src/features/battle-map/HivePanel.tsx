@@ -1,4 +1,4 @@
-import { Box, LocateFixed, Lock, MapPin, Move, Scan, Trash2, Undo2, Unlock, WandSparkles } from 'lucide-react'
+import { LocateFixed, Lock, MapPin, Trash2, WandSparkles } from 'lucide-react'
 import { Button, NativeSelect } from '../../components/ui'
 import type { HiveLayout } from '../../types'
 import { formatPower } from '../../utils/format'
@@ -54,15 +54,6 @@ export function HivePanel({ hive, focus, member, onFindMe, findMessage }: {
         <p className="hive-warning">Part of this hive area is in the gray zone, where shields are unavailable.</p>}
       {hive.canEdit && <>
         <div className="hive-actions">
-          <Button variant="secondary" disabled={!hive.editable} aria-pressed={hive.mode === 'area'} onClick={() => hive.setMode(hive.mode === 'area' ? 'pan' : 'area')}>
-            <Scan />Draw area
-          </Button>
-          <Button variant="secondary" disabled={!hive.editable} aria-pressed={hive.mode === 'edit-area'} onClick={() => hive.setMode(hive.mode === 'edit-area' ? 'pan' : 'edit-area')}>
-            <Move />Edit area
-          </Button>
-          <Button variant="secondary" disabled={!hive.editable} aria-pressed={hive.mode === 'chamber'} onClick={() => hive.setMode(hive.mode === 'chamber' ? 'pan' : 'chamber')}>
-            <Box />Move Frankenstein
-          </Button>
           <Button variant="secondary" disabled={!hive.canClear} onClick={hive.clearPlacements}><Trash2 />Clear placements</Button>
         </div>
         <label htmlFor="hive-manual-player">Manual placement</label>
@@ -70,7 +61,9 @@ export function HivePanel({ hive, focus, member, onFindMe, findMessage }: {
           className={hive.selectedId && !selectedShelter ? 'hive-unplaced' : undefined}
           onChange={event => {
             hive.setSelectedId(event.target.value || undefined)
-            hive.setMode(event.target.value ? 'shelter' : 'pan')
+            hive.setMode(event.target.value && !placedIds.has(event.target.value) ? 'shelter' : 'pan')
+            const existing = hive.placements.find(item => item.playerId === event.target.value)
+            if (existing) focus(existing)
           }}>
           <option value="">Select an alliance member</option>
           {unplaced.length > 0 && <optgroup label="Not on map">
@@ -81,22 +74,14 @@ export function HivePanel({ hive, focus, member, onFindMe, findMessage }: {
           </optgroup>}
           {formerMember && <option disabled value={formerMember.playerId}>{formerMember.name}</option>}
         </NativeSelect>
-        <div className="hive-actions">
-          <Button variant="secondary" disabled={!hive.editable || !hive.selectedId || !!formerMember} aria-pressed={hive.mode === 'shelter'}
-            onClick={() => hive.setMode(hive.mode === 'shelter' ? 'pan' : 'shelter')}><MapPin />Place on map</Button>
-          {selectedShelter?.manual && !formerMember && <Button variant="secondary" disabled={!hive.editable} onClick={hive.releaseShelter}>
-            <Unlock />Release shelter
-          </Button>}
-        </div>
-        {hive.mode !== 'pan' && <p className="hive-instruction" role="status">{
+        <p className="hive-instruction" role="status">{
           hive.mode === 'area' ? 'Drag from one corner of the hive to the opposite corner on the map.' :
             hive.mode === 'edit-area' ? 'Drag inside the area to move it. Drag an edge or corner to resize.' :
-            hive.mode === 'chamber' ? 'Drag Frankenstein, or tap the new southwest tile for the chamber.' :
-              'Tap the center tile to pin this 3 × 3 shelter.'
-        }</p>}
+            hive.mode === 'shelter' ? 'Tap the center tile to pin this 3 × 3 shelter.' :
+              'Drag a shelter to move it or drop it on another to swap. Drag the border to resize or the top handle to move the hive.'
+        }</p>
         <div className="hive-actions">
           <Button disabled={!hive.editable || !hive.roster.length} onClick={hive.generate}><WandSparkles />Generate & save</Button>
-          <Button variant="secondary" disabled={!hive.canUndo} onClick={() => void hive.undo()}><Undo2 />Undo</Button>
           {hive.hasDraft && <Button variant="secondary" disabled={!hive.editable} onClick={hive.cancelDraft}>Discard changes</Button>}
         </div>
       </>}
@@ -113,7 +98,7 @@ export function HivePanel({ hive, focus, member, onFindMe, findMessage }: {
         return <button key={placement.playerId} type="button" className={hive.selectedId === placement.playerId ? 'active' : ''}
           aria-pressed={hive.selectedId === placement.playerId} onClick={() => {
             hive.setSelectedId(placement.playerId)
-            if (departed) hive.setMode('pan')
+            hive.setMode('pan')
             focus(placement)
           }}>
           <i className={departed ? 'hive-former-marker' : placement.manual ? 'hive-manual-marker' : undefined} />

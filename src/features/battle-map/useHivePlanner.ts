@@ -3,10 +3,10 @@ import { useEffect, useMemo, useState } from 'react'
 import { db } from '../../db'
 import { usePlannerStore } from '../../store/usePlannerStore'
 import type { HiveLayout, HivePlan } from '../../types'
-import { chamberBounds, DEFAULT_HIVE, defaultChamber, generateHive, hiveSettingsError, moveHiveShelter, normalizeHivePlan, shelterBounds, transformHive, type HiveAreaChange, type HiveSettings } from './hiveLayout'
+import { chamberBounds, DEFAULT_HIVE, defaultChamber, dragHiveShelter, generateHive, hiveSettingsError, moveHiveShelter, normalizeHivePlan, shelterBounds, transformHive, type HiveAreaChange, type HiveSettings } from './hiveLayout'
 import { overlaps, type MapPoint, type Rect } from './mapGeometry'
 
-type Mode = 'pan' | 'area' | 'edit-area' | 'chamber' | 'shelter'
+type Mode = 'pan' | 'area' | 'edit-area' | 'shelter'
 type HiveDraft = HiveSettings & Pick<HivePlan, 'placements'>
 type HiveUndo = { saved?: HivePlan; draft?: HiveDraft; expected?: string }
 
@@ -127,16 +127,19 @@ export function useHivePlanner(canEdit: boolean, enabled: boolean) {
   function editArea(change: HiveAreaChange) {
     if (!editable) return
     const next = transformHive({ ...settings, placements }, change)
-    if (saved && !draft && next.canKeepPlacements) {
-      void save({ ...saved, ...next.settings, placements: next.placements, updatedAt: new Date().toISOString() },
+    if (!next.canKeepPlacements) {
+      setFeedback({ text: 'Keep all shelters and Frankenstein inside the area and clear of buildings.', error: true })
+      return
+    }
+    if (!draft) {
+      void save({ id: 'primary', ...next.settings, placements: next.placements, updatedAt: new Date().toISOString() },
         'Hive area updated.', 'edit-area')
       return
     }
-    changeSettings(next.settings, 'edit-area', next.placements)
-    if (!next.canKeepPlacements) {
-      const issue = hiveSettingsError(next.settings)
-      setFeedback({ text: issue ?? 'Generate & save a new layout to apply this area.', error: Boolean(issue) })
-    }
+    recordUndo(saved?.updatedAt)
+    setDraft({ ...next.settings, placements: next.placements })
+    setMode('edit-area')
+    setFeedback(undefined)
   }
 
   function generate() {
@@ -210,19 +213,40 @@ export function useHivePlanner(canEdit: boolean, enabled: boolean) {
       return
     }
     const occupied = placements.some(placement => overlaps(chamberBounds(point), shelterBounds(placement)))
-    if (saved && !draft && !occupied) {
-      void save({ ...saved, chamber: point, updatedAt: new Date().toISOString() }, 'Frankenstein moved.')
+    if (occupied) {
+      setFeedback({ text: 'Frankenstein overlaps planned shelters. Move the shelters first.', error: true })
       return
     }
-    changeSettings(next)
-    if (occupied) setFeedback({ text: 'Frankenstein overlaps planned shelters. Generate & save to rearrange them.' })
+    if (!draft) {
+      void save({ id: 'primary', ...next, placements, updatedAt: new Date().toISOString() }, 'Frankenstein moved.')
+      return
+    }
+    recordUndo(saved?.updatedAt)
+    setDraft({ ...next, placements })
+    setFeedback(undefined)
+  }
+
+  function dragShelter(playerId: string, point: MapPoint, swapId?: string) {
+    if (!editable || !members.has(playerId) || (swapId && !members.has(swapId))) return
+    const plan: HivePlan = { ...settings, id: 'primary', placements, updatedAt: '' }
+    try {
+      const next = dragHiveShelter(plan, playerId, point, swapId)
+      if (next === plan) return
+      setSelectedId(playerId)
+      if (draft) {
+        recordUndo(saved?.updatedAt)
+        setDraft({ ...draft, placements: next.placements })
+        setMode('pan')
+        setFeedback(undefined)
+        return
+      }
+      savePlacements(next.placements, swapId ? 'Shelters swapped.' : 'Shelter moved.')
+    } catch (error) {
+      setFeedback({ text: error instanceof Error ? error.message : 'This shelter could not be moved.', error: true })
+    }
   }
 
   function chooseTile(point: MapPoint) {
-    if (mode === 'chamber') {
-      placeChamber(point)
-      return
-    }
     const tile = { minX: point.x, maxX: point.x, minY: point.y, maxY: point.y }
     const clicked = placements.find(placement => overlaps(shelterBounds(placement), tile))
     if (clicked && rosterLoaded && !members.has(clicked.playerId)) {
@@ -252,7 +276,7 @@ export function useHivePlanner(canEdit: boolean, enabled: boolean) {
   return {
     roster, rosterLoaded, members, selectedShelter, formerMember, removeFormerMember,
     settings, placements, ready, canEdit, editable, mode, setMode, selectedId, setSelectedId, feedback,
-    selectLayout, selectArea, editArea, chooseTile, placeChamber, generate, canUndo, undo, clearPlacements, releaseShelter,
+    selectLayout, selectArea, editArea, chooseTile, dragShelter, placeChamber, generate, canUndo, undo, clearPlacements, releaseShelter,
     canClear: editable && Boolean(placements.length || saved?.placements.length),
     cancelDraft: () => {
       if (!editable || !draft) return

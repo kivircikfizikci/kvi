@@ -1,4 +1,4 @@
-import { CalendarRange, Coins, Crosshair, Download, LocateFixed, Pencil, RotateCcw, Save, Sparkles, Trash2, Undo2, Zap, ZoomIn, ZoomOut } from 'lucide-react'
+import { CalendarRange, Coins, Crosshair, Download, LocateFixed, Move, Pencil, RotateCcw, Save, Scan, Sparkles, Trash2, Undo2, Unlock, Zap, ZoomIn, ZoomOut } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
 import { Button, NativeSelect } from '../../components/ui'
 import { db } from '../../db'
@@ -10,7 +10,7 @@ import { capturedPositionForMember, hivePlacementForMember, type HiveMemberIdent
 import { useMapPinch, zoomMapBetween } from './useMapPinch'
 import { useHivePlanner } from './useHivePlanner'
 import { HivePanel } from './HivePanel'
-import { adjustHiveArea, boundsBetween, chamberBounds, hiveAreaHandle, hiveSettingsError, type HiveAreaChange, type HiveAreaHandle } from './hiveLayout'
+import { adjustHiveArea, boundsBetween, chamberBounds, dragHiveShelter, hiveAreaHandle, hiveSettingsError, type HiveAreaChange, type HiveAreaHandle } from './hiveLayout'
 import { boundaryCellForPoint, cellsToRuns, paintBoundaryCell, paintBoundaryCells, paintBoundaryPath, polygonToBoundaryCells, rectangleBoundaryCells, runsToCells, upsertTerritoryBoundary, validateTerritoryCells } from './territoryBoundaries'
 import { territoryDisplayName, watchMapBuildingAssets } from './mapBuildingAssets'
 import { ACTIVE_MAP_SEASON, MAP_SEASONS, mapSeason, mergeSeasonBoundaries } from './mapSeasons'
@@ -52,12 +52,14 @@ function GameMap({ hiveMode, canEdit, currentMember, publicViewer = false }: {
     mode: ReturnType<typeof useHivePlanner>['mode']; navigationOnly: boolean; canPan: boolean
     handle?: HiveAreaHandle; chamberOffset?: MapPoint; boundaryPaintAction?: 'add' | 'remove'; boundaryLastCell?: MapPoint
     boundaryRectangleStart?: MapPoint; boundaryStrokeBase?: MapPoint[]
+    shelterId?: string
   } | null>(null)
   const fitted = useRef(false)
   const boundaryInitialized = useRef(false)
   const wheelFrame = useRef<number | null>(null)
   const pendingWheel = useRef<{ point: MapPoint; factor: number } | null>(null)
   const [preview, setPreview] = useState<HiveAreaChange>()
+  const [shelterPreview, setShelterPreview] = useState<{ id: string; point: MapPoint; swapId?: string; invalid: boolean }>()
   const [chamberPreview, setChamberPreview] = useState<MapPoint>()
   const [middlePan, setMiddlePan] = useState(false)
   const [showPower, setShowPower] = useState(false)
@@ -114,12 +116,23 @@ function GameMap({ hiveMode, canEdit, currentMember, publicViewer = false }: {
       }
     })
   }, [hive.placements, hive.members, hive.rosterLoaded])
-  const visibleTowers = hiveMode
+  const mapTowers = hiveMode
     ? myPosition && !hive.placements.some(placement => placement.playerId === myPosition.id)
       ? [...hiveTowers, myPosition] : hiveTowers
     : showAllianceMembers ? towers : []
-  const selected = hiveMode ? hive.selectedId : selectedId
+  const visibleTowers = shelterPreview && !shelterPreview.invalid
+    ? mapTowers.map(tower => {
+        if (tower.id === shelterPreview.id) return { ...tower, ...shelterPreview.point }
+        if (tower.id === shelterPreview.swapId) {
+          const origin = hiveTowers.find(item => item.id === shelterPreview.id)
+          if (origin) return { ...tower, x: origin.x, y: origin.y }
+        }
+        return tower
+      })
+    : mapTowers
+  const selected = hiveMode ? shelterPreview?.id ?? hive.selectedId : selectedId
   const { bounds, chamber } = hive.settings
+  const areaGrip = project({ x: (bounds.minX + bounds.maxX) / 2, y: bounds.maxY + .5 }, camera, size.width, size.height)
   const hasSavedBoundary = boundaries.some(item => item.territoryId === boundaryTerritoryId)
   const incomeRows = useMemo(() => ownershipEnabled
     ? territoryIncomeRows(territories, boundaries, allianceOptions, capitalOwner)
@@ -272,11 +285,12 @@ function GameMap({ hiveMode, canEdit, currentMember, publicViewer = false }: {
       } : undefined,
       hive: hiveMode ? {
         bounds, chamber, preview, chamberPreview, showPower,
+        invalidShelter: shelterPreview?.invalid ? shelterPreview.point : undefined,
         invalidChamber: Boolean(chamberPreview && hiveSettingsError({ ...hive.settings, chamber: chamberPreview })),
-        editing: hive.mode === 'edit-area',
+        editing: hive.mode === 'edit-area' || Boolean(preview && hive.mode !== 'area'),
       } : undefined,
     })
-  }, [size, camera, visibleTowers, selected, hiveMode, bounds, chamber, preview, chamberPreview, hive.mode, hive.settings, showPower, boundaries, boundaryMode, boundaryDraft, boundaryCellSize, boundaryTerritoryId, pointer, isKviBoundaryAdmin, boundaryEditingEnabled, buildingAssetRevision, territories, activeSeason, capitalOwner])
+  }, [size, camera, visibleTowers, selected, hiveMode, bounds, chamber, preview, chamberPreview, shelterPreview, hive.mode, hive.settings, showPower, boundaries, boundaryMode, boundaryDraft, boundaryCellSize, boundaryTerritoryId, pointer, isKviBoundaryAdmin, boundaryEditingEnabled, buildingAssetRevision, territories, activeSeason, capitalOwner])
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -342,6 +356,22 @@ function GameMap({ hiveMode, canEdit, currentMember, publicViewer = false }: {
     return { x: point.x - offset.x, y: point.y - offset.y }
   }
 
+  function shelterAt(point: MapPoint) {
+    return hiveTowers.find(tower => Math.abs(tower.x - point.x) <= 1 && Math.abs(tower.y - point.y) <= 1)
+  }
+
+  function shelterDrop(id: string, point: MapPoint) {
+    const target = shelterAt(point)
+    const swapId = target && target.id !== id && !target.departed ? target.id : undefined
+    return { point: swapId && target ? { x: target.x, y: target.y } : point, swapId }
+  }
+
+  function clearPreviews() {
+    setPreview(undefined)
+    setChamberPreview(undefined)
+    setShelterPreview(undefined)
+  }
+
   function startGesture(event: PointerEvent<HTMLCanvasElement>) {
     const middle = event.pointerType === 'mouse' && event.button === 1
     const right = event.pointerType === 'mouse' && event.button === 2
@@ -350,8 +380,7 @@ function GameMap({ hiveMode, canEdit, currentMember, publicViewer = false }: {
     event.currentTarget.setPointerCapture(event.pointerId)
     if (pinch.start(event)) {
       drag.current = null
-      setPreview(undefined)
-      setChamberPreview(undefined)
+      clearPreviews()
       return
     }
     if (!hiveMode && canEdit && !middle && event.button === 0 && !event.shiftKey) {
@@ -380,20 +409,30 @@ function GameMap({ hiveMode, canEdit, currentMember, publicViewer = false }: {
       return
     }
     const mode = hiveMode && !middle ? hive.mode : 'pan'
-    const handle = mode === 'edit-area' ? hiveAreaHandle(bounds, worldPoint(event), {
-      x: 11 / (TILE_WIDTH * camera.zoom),
-      y: 11 / (TILE_HEIGHT * camera.zoom),
-    }) : undefined
     const start = tile(event)
+    const direct = hiveMode && !middle && hive.editable && mode !== 'area'
+    const hit = direct ? shelterAt(start) : undefined
     const chamberArea = chamberBounds(chamber)
-    const grabbedChamber = !middle && hive.editable && (mode === 'pan' || mode === 'chamber') &&
+    const grabbedChamber = direct &&
       start.x >= chamberArea.minX && start.x <= chamberArea.maxX && start.y >= chamberArea.minY && start.y <= chamberArea.maxY
-    const navigationOnly = middle || (mode === 'edit-area' && !handle)
+    const margin = hit || grabbedChamber ? Math.min(5, TILE_HEIGHT * camera.zoom * .4) : event.pointerType === 'touch' ? 14 : 8
+    const edge = direct ? hiveAreaHandle(bounds, worldPoint(event), {
+      x: margin / (TILE_WIDTH * camera.zoom),
+      y: margin / (TILE_HEIGHT * camera.zoom),
+    }) : undefined
+    const onEdge = edge && (edge.x !== 0 || edge.y !== 0)
+    const box = event.currentTarget.getBoundingClientRect()
+    const onGrip = direct && Math.abs(event.clientX - box.left - areaGrip.x) <= 20 &&
+      Math.abs(event.clientY - box.top - areaGrip.y + 18) <= 15
+    const canMoveInside = !hit && !grabbedChamber && mode === 'edit-area'
+    const handle = onGrip ? { x: 0, y: 0 } as const : (onEdge || canMoveInside ? edge : undefined)
+    const navigationOnly = middle
     drag.current = {
       x: event.clientX, y: event.clientY, pointerId: event.pointerId,
       camera, start, mode: navigationOnly ? 'pan' : mode, navigationOnly, handle,
       canPan: middle || event.pointerType === 'touch',
-      chamberOffset: grabbedChamber ? { x: start.x - chamber.x, y: start.y - chamber.y } : undefined,
+      shelterId: hit && !handle ? hit.id : undefined,
+      chamberOffset: grabbedChamber && !handle ? { x: start.x - chamber.x, y: start.y - chamber.y } : undefined,
     }
     if (middle) setMiddlePan(true)
     if (mode === 'area') setPreview({ bounds: boundsBetween(start, start) })
@@ -414,6 +453,21 @@ function GameMap({ hiveMode, canEdit, currentMember, publicViewer = false }: {
       }
       start.boundaryLastCell = cell
       setBoundaryError(undefined)
+      return
+    }
+    if (start.shelterId) {
+      const id = start.shelterId
+      if (!hive.members.has(id) || Math.hypot(event.clientX - start.x, event.clientY - start.y) < 6) {
+        setShelterPreview(undefined)
+        return
+      }
+      const drop = shelterDrop(id, tile(event))
+      if (shelterPreview?.id === id && shelterPreview.point.x === drop.point.x && shelterPreview.point.y === drop.point.y) return
+      let invalid = false
+      try {
+        dragHiveShelter({ ...hive.settings, id: 'primary', placements: hive.placements, updatedAt: '' }, id, drop.point, drop.swapId)
+      } catch { invalid = true }
+      setShelterPreview({ id, ...drop, invalid })
       return
     }
     if (start.chamberOffset) {
@@ -440,8 +494,7 @@ function GameMap({ hiveMode, canEdit, currentMember, publicViewer = false }: {
     pinch.end(event)
     if (drag.current?.pointerId === event.pointerId) {
       drag.current = null
-      setPreview(undefined)
-      setChamberPreview(undefined)
+      clearPreviews()
       setMiddlePan(false)
     }
   }
@@ -451,8 +504,7 @@ function GameMap({ hiveMode, canEdit, currentMember, publicViewer = false }: {
     const start = drag.current
     if (!start || start.pointerId !== event.pointerId) return
     drag.current = null
-    setPreview(undefined)
-    setChamberPreview(undefined)
+    clearPreviews()
     setMiddlePan(false)
     if (!hiveMode && isKviBoundaryAdmin && boundaryEditingEnabled && boundaryMode !== 'idle' && !wasPinching && event.button === 0) {
       return
@@ -465,17 +517,29 @@ function GameMap({ hiveMode, canEdit, currentMember, publicViewer = false }: {
     }
     if (!hiveMode || wasPinching || start.navigationOnly || event.button !== 0) return
     const point = tile(event)
-    if (start.chamberOffset) {
+    const moved = Math.hypot(event.clientX - start.x, event.clientY - start.y) >= 6
+    if (start.shelterId) {
+      const id = start.shelterId
+      hive.setMode('pan')
+      hive.setSelectedId(id)
+      if (moved && hive.members.has(id)) {
+        const drop = shelterDrop(id, point)
+        hive.dragShelter(id, drop.point, drop.swapId)
+      }
+    } else if (start.chamberOffset) {
       hive.placeChamber(chamberAtPointer(point, start.chamberOffset))
     } else if (start.mode === 'area') {
       const area = boundsBetween(start.start, point)
       if (hive.selectArea(area)) setCamera(fitHive(area, size.width, size.height))
     } else if (start.handle) {
+      hive.setSelectedId(undefined)
+      hive.setMode('edit-area')
+      if (!moved) return
       const change = areaChange(start.start, point, start.handle)
       const box = change.bounds
       if (box.minX !== bounds.minX || box.maxX !== bounds.maxX || box.minY !== bounds.minY || box.maxY !== bounds.maxY)
         hive.editArea(change)
-    } else if (Math.hypot(event.clientX - start.x, event.clientY - start.y) < 6) {
+    } else if (!moved) {
       hive.chooseTile(point)
     }
   }
@@ -675,7 +739,7 @@ function GameMap({ hiveMode, canEdit, currentMember, publicViewer = false }: {
     const ctx = canvas.getContext('2d')
     if (!ctx) return
     const view = hiveMode ? fitHive(bounds, canvas.width, canvas.height) : exportCamera([...towers, ...activeSeason.structures], canvas.width, canvas.height, territories)
-    renderBattleMap(ctx, canvas.width, canvas.height, view, visibleTowers, {
+    renderBattleMap(ctx, canvas.width, canvas.height, view, mapTowers, {
       exportMode: true, exportTextScale: 2, territoryBoundaries: hiveMode ? undefined : boundaries,
       territories: hiveMode ? undefined : territories,
       structures: hiveMode ? undefined : activeSeason.structures,
@@ -805,6 +869,15 @@ function GameMap({ hiveMode, canEdit, currentMember, publicViewer = false }: {
           <Button variant="secondary" aria-label={hiveMode ? 'Fit hive area' : 'Fit territory map'} onClick={fitMap}><Crosshair />Fit map</Button>
           {hiveMode && <Button variant="secondary" aria-label="Show power on map" aria-pressed={showPower}
             className="hive-power-toggle" onClick={() => setShowPower(value => !value)}><Zap />Power</Button>}
+          {hiveMode && hive.canEdit && <>
+            <Button variant="secondary" title="Draw area" aria-label="Draw area" disabled={!hive.editable}
+              aria-pressed={hive.mode === 'area'} onClick={() => {
+                hive.setSelectedId(undefined)
+                hive.setMode(hive.mode === 'area' ? 'pan' : 'area')
+              }}><Scan /></Button>
+            <Button variant="secondary" title="Undo" aria-label="Undo" disabled={!hive.canUndo}
+              onClick={() => void hive.undo()}><Undo2 /></Button>
+          </>}
         </div>
         <span>{Math.round(camera.zoom * 100)}% · <span>Middle-drag to pan · Pinch or scroll to zoom</span></span>
         {!hiveMode && ownershipEnabled && isKviBoundaryAdmin && <Button variant="secondary" aria-pressed={boundaryEditingEnabled}
@@ -822,7 +895,7 @@ function GameMap({ hiveMode, canEdit, currentMember, publicViewer = false }: {
       </div>
       <div ref={wrapRef} className="map-canvas-wrap">
         <canvas ref={canvasRef} aria-label={hiveMode ? 'Hive plan map' : 'Game map'}
-          className={middlePan || chamberPreview ? 'hive-middle-pan' : hiveMode && hive.mode !== 'pan' ? 'hive-targeting' : boundaryEditingEnabled && boundaryMode !== 'idle' ? 'territory-drawing' : undefined}
+          className={middlePan || chamberPreview || shelterPreview ? 'hive-middle-pan' : hiveMode && hive.mode === 'area' ? 'hive-targeting' : boundaryEditingEnabled && boundaryMode !== 'idle' ? 'territory-drawing' : undefined}
           onPointerDown={startGesture}
           onMouseDown={event => { if (event.button === 1) event.preventDefault() }}
           onAuxClick={event => { if (event.button === 1) event.preventDefault() }}
@@ -832,6 +905,15 @@ function GameMap({ hiveMode, canEdit, currentMember, publicViewer = false }: {
           onPointerCancel={cancelGesture}
           onLostPointerCapture={cancelGesture}
         />
+        {hiveMode && hive.editable && hive.mode !== 'area' && !preview && !shelterPreview &&
+          <span className="hive-area-grip" style={{ left: areaGrip.x, top: areaGrip.y - 18 }}><Move /></span>}
+        {hiveMode && hive.canEdit && hive.selectedShelter?.manual && !hive.formerMember && !shelterPreview && hive.mode === 'pan' &&
+          <div className="hive-former-action hive-pin-action">
+            <strong>{hive.selectedShelter.name}</strong>
+            <Button variant="secondary" disabled={!hive.editable} onClick={hive.releaseShelter}>
+              <Unlock />Release shelter
+            </Button>
+          </div>}
         {hiveMode && hive.formerMember && <div className="hive-former-action">
           <span><strong>{hive.formerMember.name}</strong><small>Left the alliance</small></span>
           {hive.canEdit && <Button variant="danger" disabled={!hive.editable} onClick={hive.removeFormerMember}>

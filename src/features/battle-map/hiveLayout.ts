@@ -214,3 +214,23 @@ export function moveHiveShelter(plan: HivePlan, placement: Pick<Placement, 'play
   const placements = existing ? plan.placements.map(other => other === existing ? manuallyPlaced : other) : [...plan.placements, manuallyPlaced]
   return { ...plan, placements }
 }
+
+export function dragHiveShelter(plan: HivePlan, playerId: string, point: MapPoint, swapId?: string): HivePlan {
+  const source = plan.placements.find(item => item.playerId === playerId)
+  if (!source) throw new Error('This shelter could not be moved.')
+  const target = plan.placements.find(item => item.playerId === swapId)
+  if (!target || target === source) {
+    if (source.x === point.x && source.y === point.y) return plan
+    return moveHiveShelter(plan, source, point)
+  }
+  const otherShelters = plan.placements.filter(item => item !== source && item !== target)
+  const error = hiveShelterError(plan, otherShelters, target, playerId) ??
+    hiveShelterError(plan, otherShelters, source, target.playerId)
+  if (error) throw new Error(error)
+  const placements = plan.placements.map(item => {
+    if (item === source) return { ...item, x: target.x, y: target.y, manual: true }
+    if (item === target) return { ...item, x: source.x, y: source.y, manual: true }
+    return item
+  })
+  return { ...plan, placements }
+}
