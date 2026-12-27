@@ -9,7 +9,7 @@ describe('site translations', () => {
   })
 
   it('supports dynamic interface labels and English fallback', () => {
-    expect(translateSiteText('Round 2 event time', 'tr')).toBe('Round 2 etkinlik saati')
+    expect(translateSiteText('Saved to the cloud.', 'tr')).toBe('Buluta kaydedildi.')
     expect(translateSiteText('Updated 06.12.2026 22:10', 'tr')).toBe('Güncellendi: 06.12.2026 22:10')
     expect(translateSiteText('Alliance', 'en')).toBe('Alliance')
     expect(translateSiteText('Future untranslated copy', 'tr')).toBe('Future untranslated copy')

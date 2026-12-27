@@ -1,43 +1,20 @@
 import {
-  DndContext,
-  DragOverlay,
-  KeyboardSensor,
-  PointerSensor,
-  TouchSensor,
-  closestCenter,
-  useSensor,
-  useSensors,
-  type DragEndEvent,
-  type DragStartEvent,
-} from "@dnd-kit/core";
-import { sortableKeyboardCoordinates } from "@dnd-kit/sortable";
-import {
-  Clock3,
   Cloud,
-  Copy,
-  Crown,
   Database,
   LogIn,
   LogOut,
   Languages,
-  Plus,
   Shield,
-  Trash2,
   UserRoundCheck,
   UserRound,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Badge, Button, Input, NativeSelect } from "./components/ui";
 import { WorldClocks } from "./components/WorldClocks";
-import { exportBoardPng } from "./features/import-export/dataTools";
-import { Overview } from "./features/planning/Overview";
-import { RallyBoard } from "./features/planning/RallyBoard";
 import { PlayerEditor } from "./features/players/PlayerEditor";
-import { PlayerRoster } from "./features/players/PlayerRoster";
-import { selectActivePlan, usePlannerStore } from "./store/usePlannerStore";
-import type { FormationId, Player, RoundId } from "./types";
+import { usePlannerStore } from "./store/usePlannerStore";
+import type { Player } from "./types";
 import { formatPower } from "./utils/format";
-import { rallyMetrics } from "./features/planning/rules";
 import { BattleMap } from "./features/battle-map/BattleMap";
 import {
   initialModule,
@@ -107,29 +84,15 @@ export default function App() {
   const setCloudCanEdit = usePlannerStore((s) => s.setCloudCanEdit);
   const error = usePlannerStore((s) => s.error);
   const setError = usePlannerStore((s) => s.setError);
-  const plan = usePlannerStore(selectActivePlan);
   const players = usePlannerStore((s) => s.players);
-  const plans = usePlannerStore((s) => s.plans);
-  const activeId = usePlannerStore((s) => s.activePlanId);
-  const setActive = usePlannerStore((s) => s.setActivePlan);
-  const addPlan = usePlannerStore((s) => s.addPlan);
-  const duplicatePlan = usePlannerStore((s) => s.duplicatePlan);
-  const deletePlan = usePlannerStore((s) => s.deletePlan);
-  const renamePlan = usePlannerStore((s) => s.renamePlan);
   const savePlayer = usePlannerStore((s) => s.savePlayer);
-  const assign = usePlannerStore((s) => s.assign);
-  const remove = usePlannerStore((s) => s.removeAssignment);
-  const moveParticipant = usePlannerStore((s) => s.moveParticipant);
-  const reorder = usePlannerStore((s) => s.reorderRally);
-  const updateRoundTime = usePlannerStore((s) => s.updateRoundTime);
   const [activeModule, setActiveModule] = useState<PlannerModuleId | "member-profile">(() =>
     initialModule(window.location.search),
   );
   const [profileUid, setProfileUid] = useState("");
-  const [round, setRound] = useState<RoundId>(1);
   const [editor, setEditor] = useState<Player | null | undefined>(undefined);
   const [gameDataOpen, setGameDataOpen] = useState(false);
-  const [activePlayer, setActivePlayer] = useState<Player | null>(null);
+  const [cloudSaveStatus, setCloudSaveStatus] = useState<"pending" | "saved" | "failed">();
   const [officerPlayerId, setOfficerPlayerId] = useState(
     () => readAuth("kvi-officer-player-id") ?? "",
   );
@@ -145,7 +108,6 @@ export default function App() {
     error: null,
   });
   const notesAccess = officerNotesAccess(cloud.role, Boolean(cloud.token));
-  const exportRef = useRef<HTMLDivElement>(null);
   const localSnapshotRef = useRef<CloudSnapshot | null>(null);
   const revisionRef = useRef(0);
   const openModule = (id: PlannerModuleId) => {
@@ -159,15 +121,6 @@ export default function App() {
     applySiteLocale(siteLocale);
     return installSiteTranslations(siteLocale);
   }, [siteLocale]);
-  const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
-    useSensor(TouchSensor, {
-      activationConstraint: { delay: 160, tolerance: 8 },
-    }),
-    useSensor(KeyboardSensor, {
-      coordinateGetter: sortableKeyboardCoordinates,
-    }),
-  );
   useEffect(() => {
     void initialize();
   }, [initialize]);
@@ -266,16 +219,19 @@ export default function App() {
   }, [loaded, setCloudCanEdit]);
   useEffect(() => {
     if (!canEdit || !cloud.token) return;
+    setCloudSaveStatus(undefined);
     let active = true;
     let timer: number | undefined;
     let saving = false;
     let pending = false;
+    let changeNumber = 0;
     const flushSave = async () => {
       if (saving) return;
       saving = true;
       try {
         while (pending && active) {
           pending = false;
+          const savingChange = changeNumber;
           const snapshot = await collectCloudSnapshot();
           if (!active) return;
           const result = await saveCloudState(
@@ -285,6 +241,7 @@ export default function App() {
           );
           if (!active) return;
           revisionRef.current = result.revision;
+          if (savingChange === changeNumber) setCloudSaveStatus("saved");
           setCloud((value) => ({
             ...value,
             revision: result.revision,
@@ -295,8 +252,10 @@ export default function App() {
       } catch (err) {
         if (!active) return;
         pending = false;
-        const message =
-          err instanceof Error ? err.message : "Cloud save failed.";
+        setCloudSaveStatus("failed");
+        const message = (err as { status?: number })?.status === 413
+          ? "Cloud save failed. The workspace is too large. Your changes are saved in this browser."
+          : err instanceof Error ? err.message : "Cloud save failed.";
         setCloud((value) => ({ ...value, error: message }));
         setError(message);
       } finally {
@@ -304,6 +263,8 @@ export default function App() {
       }
     };
     const save = () => {
+      changeNumber++;
+      setCloudSaveStatus("pending");
       window.clearTimeout(timer);
       timer = window.setTimeout(() => {
         pending = true;
@@ -440,43 +401,6 @@ export default function App() {
       setOfficerPlayerId(member.id);
     }
   }, [canEdit, officerPlayerId, players]);
-  const dragStart = (e: DragStartEvent) => {
-    if (!canEdit) return;
-    const id = e.active.data.current?.playerId as string | undefined;
-    if (id) setActivePlayer(players.find((p) => p.id === id) ?? null);
-  };
-  const dragEnd = (e: DragEndEvent) => {
-    setActivePlayer(null);
-    if (!canEdit || !e.over) return;
-    const a = e.active.data.current,
-      o = e.over.data.current;
-    if (a?.type === "rally" && o?.type === "rally") {
-      reorder(a.round, e.active.id as string, e.over.id as string);
-      return;
-    }
-    if (!a?.playerId) return;
-    const player = players.find((p) => p.id === a.playerId);
-    if (!player) return;
-    if (o?.type === "unassigned") {
-      if (a.sourceRally) remove(a.sourceRound, a.sourceRally, player.id);
-      return;
-    }
-    if (o?.type === "rally") {
-      if (a.sourceRally) {
-        moveParticipant(a.sourceRound, a.sourceRally, o.round, o.rallyId, player.id);
-        return;
-      }
-      const formation =
-        ([1, 2, 3, 4] as FormationId[])
-          .filter((f) => player.formations[f].power != null)
-          .sort(
-            (x, y) =>
-              (player.formations[y].power ?? 0) -
-              (player.formations[x].power ?? 0),
-          )[0] ?? 1;
-      assign(o.round, o.rallyId, player.id, formation, false);
-    }
-  };
   if (!loaded || cloud.loading)
     return (
       <div className="splash">
@@ -523,13 +447,6 @@ export default function App() {
         : undefined)
     : undefined;
   return (
-    <DndContext
-      sensors={sensors}
-      collisionDetection={closestCenter}
-      onDragStart={dragStart}
-      onDragEnd={dragEnd}
-      onDragCancel={() => setActivePlayer(null)}
-    >
       <div className={`app-shell ${canEdit ? "" : "app-read-only"}`}>
         <header className="topbar">
           <button
@@ -621,137 +538,6 @@ export default function App() {
         )}
         {activeModule === "member-profile" && signedIn ? (
           <MemberProfile token={cloud.token} currentUid={loginUid} initialUid={profileUid || loginUid} players={players} onBack={() => openModule("alliance")} />
-        ) : activeModule === "rally-planner" ? (
-          <>
-            <div className="mobile-tabs">
-              <button className="active">Roster & plan</button>
-              <button
-                onClick={() =>
-                  document
-                    .querySelector(".overview")
-                    ?.scrollIntoView({ behavior: "smooth" })
-                }
-              >
-                Overview
-              </button>
-            </div>
-            <main className="workspace">
-              <PlayerRoster
-                onEdit={(p) => canEdit && setEditor(p)}
-                headerSlot={
-                  <section className="roster-plan-picker">
-                    <label htmlFor="active-rally-plan">Active plan</label>
-                    <div className="roster-plan-row">
-                      <NativeSelect
-                        id="active-rally-plan"
-                        value={activeId}
-                        onChange={(e) => setActive(e.target.value)}
-                      >
-                        {plans.map((p) => (
-                          <option key={p.id} value={p.id}>
-                            {p.name}
-                          </option>
-                        ))}
-                      </NativeSelect>
-                      {canEdit && (
-                        <div className="roster-plan-actions">
-                          <Button
-                            variant="ghost"
-                            onClick={addPlan}
-                            title="New plan"
-                            aria-label="New plan"
-                          >
-                            <Plus />
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            onClick={() => plan && duplicatePlan(plan.id)}
-                            title="Duplicate plan"
-                            aria-label="Duplicate plan"
-                          >
-                            <Copy />
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            disabled={plans.length <= 1}
-                            onClick={() => plan && deletePlan(plan.id)}
-                            title="Delete plan"
-                            aria-label="Delete plan"
-                          >
-                            <Trash2 />
-                          </Button>
-                        </div>
-                      )}
-                    </div>
-                  </section>
-                }
-              />
-              <section className="center-panel">
-                <div className="round-tabs">
-                  <button
-                    className={round === 1 ? "active" : ""}
-                    onClick={() => setRound(1)}
-                  >
-                    Round 1 <span>{plan?.rounds[1].length ?? 0} rallies</span>
-                  </button>
-                  <button
-                    className={round === 2 ? "active" : ""}
-                    onClick={() => setRound(2)}
-                  >
-                    Round 2 <span>{plan?.rounds[2].length ?? 0} rallies</span>
-                  </button>
-                  {plan && (
-                    <button
-                      className="plan-name"
-                      onClick={() => {
-                        if (!canEdit) return;
-                        const v = prompt("Rename plan", plan.name);
-                        if (v?.trim()) renamePlan(plan.id, v.trim());
-                      }}
-                    >
-                      {plan.name}
-                    </button>
-                  )}
-                </div>
-                {plan && (
-                  <div className="round-time-controls">
-                    <Clock3 />
-                    <strong>Event times</strong>
-                    {([1, 2] as RoundId[]).map((id) => (
-                      <label key={id}>
-                        <span>Round {id}</span>
-                        <Input
-                          disabled={!canEdit}
-                          type="time"
-                          value={plan.roundTimes[id]}
-                          onChange={(e) => updateRoundTime(id, e.target.value)}
-                          aria-label={`Round ${id} event time`}
-                        />
-                      </label>
-                    ))}
-                  </div>
-                )}
-                <RallyBoard round={round} />
-              </section>
-              <Overview
-                onExport={() =>
-                  exportRef.current &&
-                  void exportBoardPng(exportRef.current, plan?.name ?? "plan")
-                }
-              />
-            </main>
-            {plan && (
-              <ExportSheet ref={exportRef} plan={plan} players={players} />
-            )}
-            <DragOverlay>
-              {activePlayer && (
-                <div className="drag-overlay">
-                  <strong>{activePlayer.name}</strong>
-                  <span>{formatPower(activePlayer.totalPower)}</span>
-                </div>
-              )}
-            </DragOverlay>
-          </>
         ) : activeModule === "battle-map" ? (
           <BattleMap canEdit={canEdit} currentMember={currentMember} locale={siteLocale} publicViewer={!signedIn} />
         ) : activeModule === "state" ? (
@@ -770,6 +556,7 @@ export default function App() {
             onOpenMemberProfile={(uid) => { setProfileUid(uid); setActiveModule("member-profile") }}
             onEdit={(player) => canEdit && setEditor(player)}
             gameDataOpen={gameDataOpen}
+            cloudSaveStatus={cloudSaveStatus}
             onGameDataOpenChange={setGameDataOpen}
           />
         )}
@@ -780,7 +567,6 @@ export default function App() {
           onSave={savePlayer}
         />
       </div>
-    </DndContext>
   );
 }
 
@@ -859,7 +645,6 @@ function OfficerIdentityScreen({
     </main>
   );
 }
-
 function AccessScreen({
   hasData,
   submitting,
@@ -952,88 +737,3 @@ function AccessScreen({
     </main>
   );
 }
-
-const ExportSheet = ({
-  plan,
-  players,
-  ref,
-}: {
-  plan: NonNullable<ReturnType<typeof selectActivePlan>>;
-  players: Player[];
-  ref: React.Ref<HTMLDivElement>;
-}) => (
-  <div ref={ref} className="export-sheet">
-    <header>
-      <div className="brand-mark">
-        <Shield />
-      </div>
-      <div>
-        <small>KVI · DARK WAR: SURVIVAL · FRANKENSTEIN EVENT</small>
-        <h1>{plan.name}</h1>
-        <p>
-          Estimated planning values · Exported {new Date().toLocaleString()}
-        </p>
-      </div>
-    </header>
-    <div className="export-rounds">
-      {([1, 2] as RoundId[]).map((round) => (
-        <section key={round}>
-          <h2>
-            Round {round}{" "}
-            <small>{plan.roundTimes[round] || "Time not set"}</small>
-          </h2>
-          {plan.rounds[round].length ? (
-            plan.rounds[round].map((r, index) => {
-              const m = rallyMetrics(r, players);
-              const leader = r.leader
-                ? players.find((p) => p.id === r.leader!.playerId)
-                : null;
-              return (
-                <article key={r.id}>
-                  <div className="export-rally-head">
-                    <strong>
-                      0{index + 1} · {r.name}
-                    </strong>
-                    <b>{formatPower(m.power)} estimated</b>
-                  </div>
-                  <div className="export-leader">
-                    <Crown />
-                    <span>
-                      <small>Rally leader</small>
-                      <strong>
-                        {leader?.name ?? "Not assigned"}
-                        {r.leader ? ` · F${r.leader.formation}` : ""}
-                      </strong>
-                    </span>
-                    <em>
-                      {m.capacity == null
-                        ? "Capacity unknown"
-                        : `${formatPower(m.capacity)} rally capacity`}
-                    </em>
-                  </div>
-                  <div className="export-members">
-                    {r.participants.map((a) => {
-                      const p = players.find((x) => x.id === a.playerId);
-                      return p ? (
-                        <div key={a.playerId}>
-                          <span>{p.name}</span>
-                          <small>
-                            F{a.formation} ·{" "}
-                            {formatPower(p.formations[a.formation].power)}
-                          </small>
-                        </div>
-                      ) : null;
-                    })}
-                    {!r.participants.length && <p>No participants assigned</p>}
-                  </div>
-                </article>
-              );
-            })
-          ) : (
-            <p className="export-empty">No rallies planned</p>
-          )}
-        </section>
-      ))}
-    </div>
-  </div>
-);

@@ -6,7 +6,6 @@ An expandable, local-first planning and organization suite for Dark War: Surviva
 
 - **Alliance** — alliance roster, growth comparisons and game-data imports.
 - **State** — public player and alliance rankings, with power charts for signed-in members.
-- **Rally Planner** — player roster, two-round Frankenstein rally planning, validation and optimization.
 - **Battle Map** — captured alliance positions on Game Map and timed Black Gold Battlefield plans for Team A and Team B.
 - **Officer Notes** — shared requests from every alliance member, with status managed by R4/R5 officers, and site updates.
 

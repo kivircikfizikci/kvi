@@ -27,7 +27,6 @@ import {
 } from "../../store/usePlannerStore";
 import type {
   AllianceProfile,
-  Availability,
   Player,
   StateSnapshot,
 } from "../../types";
@@ -37,7 +36,6 @@ import {
   AllianceRankBadge,
   playerAllianceRank,
 } from "../players/AllianceRankBadge";
-import { frankyParticipationLabel } from "../players/availability";
 import { PlayerSexIcon } from "../players/PlayerSexIcon";
 import { isApproximateGrowthSnapshot, nearestGrowthSnapshot, type GrowthRangeDays } from "./growthPeriod";
 import {
@@ -384,6 +382,7 @@ function AllianceMemberHistory({
 export function AllianceHub({
   onEdit,
   gameDataOpen,
+  cloudSaveStatus,
   onGameDataOpenChange,
   canEdit = true,
   signedIn = false,
@@ -391,6 +390,7 @@ export function AllianceHub({
 }: {
   onEdit: (player: Player | null) => void;
   gameDataOpen: boolean;
+  cloudSaveStatus?: "pending" | "saved" | "failed";
   onGameDataOpenChange: (open: boolean) => void;
   canEdit?: boolean;
   signedIn?: boolean;
@@ -405,7 +405,6 @@ export function AllianceHub({
   const [profile, setProfile] = useState<AllianceProfile>(emptyProfile);
   const [snapshots, setSnapshots] = useState<StateSnapshot[]>([]);
   const [query, setQuery] = useState("");
-  const [availability, setAvailability] = useState<"all" | Availability>("all");
   const [sort, setSort] = useState<"power" | "kills" | "name" | "hq">("power");
   const [rangeDays, setRangeDays] = useState<GrowthRangeDays>(1);
   const [selectedUid, setSelectedUid] = useState("");
@@ -876,10 +875,6 @@ export function AllianceHub({
         .filter((player) =>
           player.name.toLowerCase().includes(query.toLowerCase()),
         )
-        .filter(
-          (player) =>
-            availability === "all" || player.availability === availability,
-        )
         .sort((a, b) =>
           sort === "name"
             ? a.name.localeCompare(b.name)
@@ -891,7 +886,7 @@ export function AllianceHub({
                   a.name.localeCompare(b.name)
                 : b.totalPower - a.totalPower || a.name.localeCompare(b.name),
         ),
-    [players, query, availability, sort, latestByUid],
+    [players, query, sort, latestByUid],
   );
 
   return (
@@ -904,13 +899,14 @@ export function AllianceHub({
             {profile.name || "Your alliance"}{" "}
             <small>#{(profile.state || "716").replace(/^#/, "")}</small>
           </h2>
-          <p>
-            Manage the shared player roster used by Rally Planner and Battle
-            Map.
-          </p>
         </div>
       </section>
-      {applySummary && <p className="alliance-card game-data-feedback" role="status">{applySummary}</p>}
+      {applySummary && <div className="alliance-card game-data-feedback" role="status">
+        <p>{applySummary}</p>
+        <strong>{cloudSaveStatus === "saved" ? "Saved to the cloud." :
+          cloudSaveStatus === "failed" ? "Cloud save failed. Changes are saved in this browser." :
+          "Saving to the cloud…"}</strong>
+      </div>}
       <div className="alliance-grid">
         {latestAlliance ? <AllianceGrowthPanel
           snapshots={snapshots}
@@ -953,19 +949,6 @@ export function AllianceHub({
               />
             </div>
             <NativeSelect
-              value={availability}
-              onChange={(event) =>
-                setAvailability(event.target.value as "all" | Availability)
-              }
-              aria-label="Filter Franky round participation"
-            >
-              <option value="all">All Franky rounds</option>
-              <option value="both">Round 1 & Round 2</option>
-              <option value="round1">Round 1</option>
-              <option value="round2">Round 2</option>
-              <option value="unavailable">Not participating</option>
-            </NativeSelect>
-            <NativeSelect
               value={sort}
               onChange={(event) => setSort(event.target.value as typeof sort)}
               aria-label="Sort members"
@@ -1003,7 +986,6 @@ export function AllianceHub({
               Total kills
             </button>
             <span title={comparisonSnapshot ? `Compared with ${new Date(comparisonSnapshot.capturedAt).toLocaleString()}` : "No comparison update"}>Change ({rangeDays}D)</span>
-            <span>Franky</span>
             <span />
           </div>
           <div className="ranking-list">
@@ -1030,24 +1012,11 @@ export function AllianceHub({
                       <PlayerSexIcon sex={player.sex} />
                       {player.name}
                     </button>
-                    <small>
-                      F1 {formatPower(player.formations[1].power)} · F2{" "}
-                      {formatPower(player.formations[2].power)} · F3{" "}
-                      {formatPower(player.formations[3].power)} · F4{" "}
-                      {formatPower(player.formations[4].power)}
-                    </small>
                   </span>
                   <strong>Lv. {player.mainBuildingLevel ?? "—"}</strong>
                   <strong>{formatPower(player.totalPower)}</strong>
                   <strong>{kills == null ? "—" : formatPower(kills)}</strong>
                   <PowerChange value={powerChangeOf(player)} />
-                  <Badge
-                    tone={
-                      player.availability === "unavailable" ? "muted" : "blue"
-                    }
-                  >
-                    {frankyParticipationLabel(player.availability)}
-                  </Badge>
                   <span className="ranking-actions">
                     {canEdit && (
                       <>
@@ -1062,7 +1031,7 @@ export function AllianceHub({
                           onClick={() => {
                             if (
                               confirm(
-                                `Delete ${player.name} from the alliance? This also removes them from rally plans.`,
+                                `Delete ${player.name} from the alliance?`,
                               )
                             )
                               deletePlayer(player.id);

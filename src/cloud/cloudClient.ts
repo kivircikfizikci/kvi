@@ -1,4 +1,5 @@
 import { db } from '../db'
+import { ACTIVE_MAP_SEASON } from '../features/battle-map/mapSeasons'
 import { usePlannerStore } from '../store/usePlannerStore'
 import type { AllianceProfile, BlackGoldTeam, MapTower, OfficerNote, Plan, Player, StateSnapshot, StoredHivePlan, StoredTerritoryBoundaryPlan } from '../types'
 
@@ -39,11 +40,46 @@ export async function fetchPublicState() {
 }
 export const loginWithUid=(uid:string)=>request<{token:string;role:'member'|'r4'|'r5';label:string;expiresAt:string}>('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({uid})})
 export const validateCloudSession=(token:string)=>request<{role:'member'|'r4'|'r5'}>('/api/session',{headers:{Authorization:`Bearer ${token}`}})
+// Each roster capture carries a rolling log. Keep each event on its newest
+// snapshot so the current membership history stays intact across reloads.
+export function compactMembershipHistory(snapshots: StateSnapshot[]) {
+  const seen = new Set<string>()
+  return [...snapshots].sort((a, b) => Date.parse(b.capturedAt) - Date.parse(a.capturedAt)).map(snapshot => {
+    if (!snapshot.membershipChanges?.length) return snapshot
+    const membershipChanges = snapshot.membershipChanges.filter(change => {
+      const key = JSON.stringify(change)
+      if (seen.has(key)) return false
+      seen.add(key)
+      return true
+    })
+    return { ...snapshot, membershipChanges }
+  })
+}
+
+export function compactTerritoryPlan(plan?: StoredTerritoryBoundaryPlan) {
+  if (!plan) return undefined
+  const templates = new Map(ACTIVE_MAP_SEASON.boundaries.map(item => [item.territoryId, item]))
+  const boundaries = plan.boundaries.map(boundary => {
+    const template = templates.get(boundary.territoryId)
+    if (!template || boundary.cells?.length || boundary.points?.length ||
+        boundary.cellSize !== template.cellSize || boundary.cellAnchor !== template.cellAnchor ||
+        JSON.stringify(boundary.runs) !== JSON.stringify(template.runs)) return boundary
+    // mergeSeasonBoundaries restores the measured geometry from the season template.
+    return { ...boundary, runs: undefined }
+  })
+  return { ...plan, boundaries }
+}
+
 export async function saveCloudState(token: string, state: CloudSnapshot, expectedRevision: number) {
+  const compact = {
+    ...state,
+    stateSnapshots: compactMembershipHistory(state.stateSnapshots),
+    territoryBoundaryPlan: compactTerritoryPlan(state.territoryBoundaryPlan),
+  }
   const result = await request<{ revision: number; updatedAt: string }>('/api/state', {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-    body: JSON.stringify({ state, expectedRevision }),
+    body: JSON.stringify({ state: compact, expectedRevision }),
   })
   if (!Number.isSafeInteger(result.revision)) {
     throw new Error('Cloud service did not confirm the save revision.')

@@ -107,7 +107,7 @@ export const siteUpdates = [
   {
     date: "2026-11-26",
     title: "Planner reliability fixes",
-    summary: "Rally moves preserve formations, signed-in members can open State charts, and older Alliance captures are kept in history.",
+    summary: "Signed-in members can open State charts, and older Alliance captures are kept in history.",
   },
   {
     date: "2026-11-26",
@@ -151,8 +151,8 @@ export const siteUpdates = [
   },
   {
     date: "2026-11-24",
-    title: "Rally Planner and world clocks",
-    summary: "Active Plan moved to the roster panel. The navbar shows Server Time and clocks for America, Europe, and Asia.",
+    title: "World clocks",
+    summary: "The navbar shows Server Time and clocks for America, Europe, and Asia.",
   },
   {
     date: "2026-11-23",

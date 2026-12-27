@@ -1,22 +1,66 @@
 import { useEffect, useState } from 'react'
 import { Button, Input, Modal, NativeSelect } from '../../components/ui'
-import type { AllianceRank, Availability, FormationId, Player } from '../../types'
-import { uid } from '../../utils/format'
+import type { AllianceRank, Player } from '../../types'
 import { PlayerSexIcon } from './PlayerSexIcon'
 
-const blank=():Player=>({id:uid(),name:'',totalPower:0,rallyCapacity:null,formations:{1:{power:null},2:{power:null},3:{power:null},4:{power:null}},availability:'unavailable',allowLeader:true,active:true,notes:'',allianceRank:'R1'})
-const numberValue=(v:string)=>v===''?null:Math.max(0,Number(v))
-export function PlayerEditor({open,onOpenChange,player,onSave}:{open:boolean;onOpenChange:(v:boolean)=>void;player:Player|null;onSave:(p:Player)=>void}){
- const [draft,setDraft]=useState<Player>(blank());const [totalPowerInput,setTotalPowerInput]=useState('');const [error,setError]=useState('')
- useEffect(()=>{if(open){const next=player?structuredClone(player):blank();setDraft(next);setTotalPowerInput(next.totalPower?String(next.totalPower/1_000_000):'');setError('')}},[open,player])
- const setFormationPower=(id:FormationId,value:string)=>setDraft(d=>({...d,formations:{...d.formations,[id]:{power:value===''?null:Math.max(0,Number(value))*1_000_000}}}))
- const save=()=>{const millions=Number(totalPowerInput.trim().replace(',','.'));if(!draft.name.trim()){setError('Player name is required.');return}if(!Number.isFinite(millions)||millions<0){setError('Enter a valid total power in millions. Example: 65.3');return}onSave({...draft,name:draft.name.trim(),totalPower:Math.round(millions*1_000_000)});onOpenChange(false)}
- return <Modal open={open} onOpenChange={onOpenChange} title={player?`Edit ${player.name}`:'Add player'} wide>
-  <div className="editor-grid">
-   <section><h3>General</h3>{draft.uid&&<div className="form-2"><label>User ID<Input disabled value={draft.uid}/></label><label>Main Building Level<Input disabled value={draft.mainBuildingLevel??'Unknown'}/></label></div>}<div className="form-2"><label>Name<Input value={draft.name} onChange={e=>setDraft({...draft,name:e.target.value})}/></label><label>Alliance rank<NativeSelect value={draft.allianceRank??'R1'} onChange={e=>setDraft({...draft,allianceRank:e.target.value as AllianceRank})}>{(['R5','R4','R3','R2','R1'] as AllianceRank[]).map(rank=><option key={rank}>{rank}</option>)}</NativeSelect></label></div>{draft.uid&&<div className="game-managed-field"><span>Gender</span><strong><PlayerSexIcon sex={draft.sex}/>{draft.sex===1?'Male':draft.sex===2?'Female':'Not provided'}</strong><small>Read-only game data</small></div>}<div className="form-2"><label>Total power (M)<Input type="text" inputMode="decimal" value={totalPowerInput} placeholder="e.g. 65.3" onChange={e=>setTotalPowerInput(e.target.value)}/></label><label>Rally capacity<Input type="number" min="0" placeholder="Unknown" value={draft.rallyCapacity??''} onChange={e=>setDraft({...draft,rallyCapacity:numberValue(e.target.value)})}/></label></div><p className="form-hint">Game sync updates name, rank, building level, gender and total power by User ID.</p><label>Notes<textarea className="input textarea" value={draft.notes} onChange={e=>setDraft({...draft,notes:e.target.value})}/></label></section>
-   <section><h3>Formations</h3><p className="form-hint">Power is entered in millions. Example: 20.1 = 20.1M.</p><div className="formation-table power-only"><span></span><span>Power (M)</span>{([1,2,3,4] as FormationId[]).map(f=><div className="formation-row" key={f}><strong>F{f}</strong><Input type="number" min="0" step="0.1" placeholder="e.g. 20.1" value={draft.formations[f].power==null?'':draft.formations[f].power/1_000_000} onChange={e=>setFormationPower(f,e.target.value)}/></div>)}</div></section>
-   <section><h3>Franky Round Participation</h3><label>Participating rounds<NativeSelect value={draft.availability} onChange={e=>setDraft({...draft,availability:e.target.value as Availability})}><option value="both">Round 1 & Round 2</option><option value="round1">Round 1</option><option value="round2">Round 2</option><option value="unavailable">Not participating</option></NativeSelect></label></section>
-   <section><h3>Planner settings</h3><label className="check"><input type="checkbox" checked={draft.allowLeader} onChange={e=>setDraft({...draft,allowLeader:e.target.checked})}/> Allow as rally leader</label><p className="form-hint">Every alliance member is automatically available in Rally Planner.</p></section>
-  </div>{error&&<p className="form-error">{error}</p>}<div className="actions"><Button variant="secondary" onClick={()=>onOpenChange(false)}>Cancel</Button><Button onClick={save}>Save player</Button></div>
- </Modal>
+export function PlayerEditor({ open, onOpenChange, player, onSave }: {
+  open: boolean
+  onOpenChange: (value: boolean) => void
+  player: Player | null
+  onSave: (player: Player) => void
+}) {
+  const [name, setName] = useState('')
+  const [rank, setRank] = useState<AllianceRank>('R1')
+  const [power, setPower] = useState('')
+  const [notes, setNotes] = useState('')
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    if (!open || !player) return
+    setName(player.name)
+    setRank(player.allianceRank ?? 'R1')
+    setPower(player.totalPower ? String(player.totalPower / 1_000_000) : '')
+    setNotes(player.notes)
+    setError('')
+  }, [open, player])
+
+  if (!player) return null
+  function save() {
+    if (!player) return
+    const millions = Number(power.trim().replace(',', '.'))
+    if (!name.trim()) return setError('Player name is required.')
+    if (!Number.isFinite(millions) || millions < 0) return setError('Enter a valid total power in millions. Example: 65.3')
+    onSave({ ...player, name: name.trim(), allianceRank: rank, notes, totalPower: Math.round(millions * 1_000_000) })
+    onOpenChange(false)
+  }
+
+  return <Modal open={open} onOpenChange={onOpenChange} title={`Edit ${player.name}`}>
+    <div className="editor-grid member-editor">
+      <section>
+        {player.uid && <div className="form-2">
+          <label>User ID<Input disabled value={player.uid} /></label>
+          <label>Main Building Level<Input disabled value={player.mainBuildingLevel ?? 'Unknown'} /></label>
+        </div>}
+        <div className="form-2">
+          <label>Name<Input value={name} onChange={event => setName(event.target.value)} /></label>
+          <label>Alliance rank<NativeSelect value={rank} onChange={event => setRank(event.target.value as AllianceRank)}>
+            {(['R5', 'R4', 'R3', 'R2', 'R1'] as const).map(value => <option key={value}>{value}</option>)}
+          </NativeSelect></label>
+        </div>
+        {player.uid && <div className="game-managed-field">
+          <span>Gender</span>
+          <strong><PlayerSexIcon sex={player.sex} />{player.sex === 1 ? 'Male' : player.sex === 2 ? 'Female' : 'Not provided'}</strong>
+          <small>Read-only game data</small>
+        </div>}
+        <label>Total power (M)<Input inputMode="decimal" value={power} placeholder="e.g. 65.3" onChange={event => setPower(event.target.value)} /></label>
+        <p className="form-hint">Game sync updates name, rank, building level, gender and total power by User ID.</p>
+        <label>Notes<textarea className="input textarea" value={notes} onChange={event => setNotes(event.target.value)} /></label>
+      </section>
+    </div>
+    {error && <p className="form-error">{error}</p>}
+    <div className="actions">
+      <Button variant="secondary" onClick={() => onOpenChange(false)}>Cancel</Button>
+      <Button onClick={save}>Save player</Button>
+    </div>
+  </Modal>
 }

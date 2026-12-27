@@ -26,4 +26,3 @@ class PlannerDatabase extends Dexie {
 }
 export const db = new PlannerDatabase()
 export const replacePlayers = async (players: Player[]) => db.transaction('rw', db.players, async () => { await db.players.clear(); await db.players.bulkPut(players) })
-export const replacePlans = async (plans: Plan[]) => db.transaction('rw', db.plans, async () => { await db.plans.clear(); await db.plans.bulkPut(plans) })

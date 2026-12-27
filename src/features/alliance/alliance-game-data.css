@@ -308,11 +308,14 @@
 }
 
 @media (min-width: 721px) {
+  .alliance-card .alliance-player-tools {
+    grid-template-columns: minmax(0, 1fr) minmax(140px, 180px);
+  }
   .alliance-card.alliance-ranking .ranking-head,
   .alliance-card.alliance-ranking .ranking-list article {
     grid-template-columns:
       60px minmax(270px, 1fr)
-      82px 112px 112px 96px 126px 64px !important;
+      82px 112px 112px 96px 64px !important;
     gap: 10px;
   }
   .alliance-ranking .ranking-head {
@@ -320,7 +323,7 @@
     grid-template-rows: 1fr;
   }
   .alliance-ranking .ranking-actions {
-    grid-column: 8;
+    grid-column: 7;
     grid-row: 1;
   }
 }
@@ -347,7 +350,6 @@
   }
   .alliance-ranking .ranking-head > :nth-child(5),
   .alliance-ranking .ranking-head > :nth-child(6),
-  .alliance-ranking .ranking-head > :nth-child(7),
   .alliance-ranking .ranking-list article > strong:nth-child(5),
   .alliance-ranking .ranking-list article > .alliance-change,
   .alliance-ranking .ranking-list article > .badge {

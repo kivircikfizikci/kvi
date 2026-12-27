@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { seedPlayers } from '../db/seed'
 import type { Plan, Player } from '../types'
-import { matchedGamePlayer, selectActivePlan, usePlannerStore } from './usePlannerStore'
+import { matchedGamePlayer, usePlannerStore } from './usePlannerStore'
 
 const player: Player = {
   ...seedPlayers()[0],
@@ -26,7 +26,7 @@ const plan: Plan = {
   updatedAt: '2026-11-26T00:00:00Z',
 }
 
-describe('Rally Planner moves', () => {
+describe('Alliance roster updates', () => {
   beforeEach(() => {
     vi.useFakeTimers()
     vi.stubGlobal('window', globalThis)
@@ -40,19 +40,10 @@ describe('Rally Planner moves', () => {
     vi.unstubAllGlobals()
   })
 
-  it('moves the selected formation in a single change', () => {
-    usePlannerStore.getState().moveParticipant(1, 'source', 1, 'target', player.id)
-    const state = usePlannerStore.getState()
-    expect(selectActivePlan(state)?.rounds[1].map(rally => rally.participants)).toEqual([[], [assignment]])
-    expect(state.history).toHaveLength(1)
-  })
-
-  it('preserves the original assignment when the destination is invalid', () => {
-    usePlannerStore.getState().moveParticipant(1, 'source', 2, 'missing', player.id)
-    const state = usePlannerStore.getState()
-    expect(selectActivePlan(state)?.rounds).toEqual(plan.rounds)
-    expect(state.error).toBe('Player or rally no longer exists.')
-    expect(state.history).toHaveLength(0)
+  it('keeps archived plans intact when a member leaves the roster', () => {
+    usePlannerStore.getState().archivePlayersByUid([player.uid!])
+    expect(usePlannerStore.getState().players).toEqual([])
+    expect(usePlannerStore.getState().plans).toEqual([plan])
   })
 })
 
