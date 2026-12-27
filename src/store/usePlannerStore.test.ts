@@ -45,6 +45,19 @@ describe('Alliance roster updates', () => {
     expect(usePlannerStore.getState().players).toEqual([])
     expect(usePlannerStore.getState().plans).toEqual([plan])
   })
+
+  it('records each rename including a return to an earlier name, only once per capture', () => {
+    const sync = (name: string, date: string) => usePlannerStore.getState().syncGameRoster(
+      [{ uid: player.uid, name, power: player.totalPower, rank: 1 }], {}, date,
+    )
+    sync('New name', '2026-12-20T00:00:00Z')
+    sync('New name', '2026-12-20T00:00:00Z')
+    sync(player.name, '2026-12-21T00:00:00Z')
+    expect(usePlannerStore.getState().players[0].nameChanges).toEqual([
+      { previousName: player.name, newName: 'New name', detectedAt: '2026-12-20T00:00:00Z' },
+      { previousName: 'New name', newName: player.name, detectedAt: '2026-12-21T00:00:00Z' },
+    ])
+  })
 })
 
 it('matches roster entries by UID without taking over an existing same-name player', () => {

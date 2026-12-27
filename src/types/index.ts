@@ -4,6 +4,11 @@ export type FormationId = 1 | 2 | 3 | 4;
 export type OptimizationMode = "maximum" | "balanced";
 export type AllianceRank = "R1" | "R2" | "R3" | "R4" | "R5";
 
+export interface PlayerRename {
+  previousName: string;
+  newName: string;
+  detectedAt: string;
+}
 export interface Player {
   id: string;
   uid?: string;
@@ -17,6 +22,7 @@ export interface Player {
   active: boolean;
   notes: string;
   gameAliases?: string[];
+  nameChanges?: PlayerRename[];
   allianceRank?: AllianceRank;
   mainBuildingLevel?: number | null;
   sex?: 0 | 1 | 2 | null;

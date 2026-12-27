@@ -36,7 +36,7 @@ interface PlannerState {
   savePlayer: (player: Player) => void
   deletePlayer: (id: string) => void
   archivePlayersByUid: (uids: string[]) => void
-  syncGameRoster: (entries: GameRosterEntry[], matches?: Record<string, GameRosterMatch>) =>
+  syncGameRoster: (entries: GameRosterEntry[], matches?: Record<string, GameRosterMatch>, capturedAt?: string) =>
     { added: number; updated: number; skipped: number; aliased: number }
   saveNow: () => Promise<void>
 }
@@ -125,7 +125,7 @@ export const usePlannerStore=create<PlannerState>((set,get)=>{
        players: s.players.filter(player => !player.uid || !departing.has(player.uid)),
      }));
    },
-   syncGameRoster: (entries, matches = {}) => {
+   syncGameRoster: (entries, matches = {}, capturedAt = now()) => {
      const current = get().players;
      const unique = new Map(
        entries
@@ -175,6 +175,10 @@ export const usePlannerStore=create<PlannerState>((set,get)=>{
            );
          const nextAliases =
            sameName || hasOldAlias ? aliases : [...aliases, before.name];
+         const renamed = !sameName && before.uid === entry.uid && Boolean(entry.uid);
+         const nameChanges = renamed
+           ? [...(before.nameChanges ?? []), { previousName: before.name, newName: entry.name, detectedAt: capturedAt }]
+           : before.nameChanges;
          const changed =
            before.name !== entry.name ||
            before.totalPower !== entry.power ||
@@ -197,9 +201,10 @@ export const usePlannerStore=create<PlannerState>((set,get)=>{
            country: entry.country ?? before.country,
            gameSyncedAt: now(),
            gameAliases: nextAliases,
+           nameChanges,
          };
          if (changed) updated++;
-         if (!sameName && !hasOldAlias) aliased++;
+         if (renamed) aliased++;
          continue;
        }
        if (decision === "skip" || (!entry.uid && decision !== "new")) {

@@ -761,7 +761,7 @@ export function AllianceHub({
         archivePlayersByUid(previousMembers.filter(member => !currentUids.has(member.uid)).map(member => member.uid));
       }
       const summary = pendingHasRosterUpdate
-        ? syncGameRoster(selected, syncMatches)
+        ? syncGameRoster(selected, syncMatches, pendingObservations?.capturedAt)
         : { added: 0, updated: 0, aliased: 0 };
       window.dispatchEvent(new Event("planner-local-change"));
       const message = `Game data applied · ${summary.added} members added · ${summary.updated} updated${summary.aliased ? ` · ${summary.aliased} renamed` : ""}${snapshotsToSave.length ? ` · ${snapshotsToSave.length} data update${snapshotsToSave.length === 1 ? "" : "s"} saved` : ""}.`;
