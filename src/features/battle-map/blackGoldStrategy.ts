@@ -1,6 +1,19 @@
-import type { BlackGoldAssignment, BlackGoldParticipant, BlackGoldTeam } from "../../types";
+import type { BlackGoldAssignment, BlackGoldParticipant, BlackGoldTeam, BlackGoldTeamId } from "../../types";
 import { BLACK_GOLD_BASES, BGB_GRID_SIZE, landingSlots, validateOpeningPosition, validateBlackGoldPosition, type BlackGoldBaseSide, type BlackGoldPoint } from "./blackGoldGeometry";
-import { BLACK_GOLD_OBJECTIVES } from "./blackGoldGeometry";
+import { BLACK_GOLD_OBJECTIVES, BGB_MAP_VERSION } from "./blackGoldGeometry";
+
+export function emptyBlackGoldTeam(id: BlackGoldTeamId, updatedAt: string): BlackGoldTeam {
+  return {
+    id,
+    name: id === 'team-a' ? 'Team A' : 'Team B',
+    eventTime: '',
+    participants: [],
+    side: 'blue',
+    ownBase: 'south-west',
+    mapVersion: BGB_MAP_VERSION,
+    updatedAt,
+  }
+}
 
 export const BGB_PLAN_END = 30;
 export const BGB_PRE_START = -1;

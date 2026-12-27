@@ -16,7 +16,10 @@
 .bgb-event-time label{display:grid;grid-template-columns:18px 1fr 110px;align-items:center;gap:6px;color:#9da8b7;font-size:.7rem;font-weight:700}
 .bgb-event-time label svg{width:15px;color:#e0a849}
 .bgb-event-time label .input{height:32px}
-.bgb-event-time>div{display:flex;gap:5px;margin-top:8px}
+.bgb-event-time>div{display:flex;align-items:center;flex-wrap:wrap;gap:5px;margin-top:8px}
+.bgb-event-time .bgb-reset-team{margin-left:auto;min-height:32px;padding:0 8px;font-size:.76rem;color:#ffb9bd;border-color:#73404b}
+.bgb-event-time .bgb-reset-team:hover:not(:disabled){background:#401f28;border-color:#ff898f}
+.bgb-reset-team svg{width:14px;height:14px}
 .mode-switch button:disabled{cursor:not-allowed;opacity:.38}
 .bgb-add-form h3 svg{width:15px}
 .bgb-add-form>label{display:flex}

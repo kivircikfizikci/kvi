@@ -1,10 +1,10 @@
 import { closestCenter, DndContext, KeyboardSensor, MouseSensor, TouchSensor, useDroppable, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core'
 import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
-import { Check, Clock3, Crosshair, Download, GripVertical, ImageDown, Lock, MapPin, Pencil, Shuffle, Trash2, Unlock, UserPlus, Users, ZoomIn, ZoomOut } from 'lucide-react'
+import { Check, Clock3, Crosshair, Download, GripVertical, ImageDown, Lock, MapPin, Pencil, RotateCcw, Shuffle, Trash2, Unlock, UserPlus, Users, ZoomIn, ZoomOut } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent } from 'react'
 import { liveQuery } from 'dexie'
-import { Badge, Button, Input, Modal, NativeSelect } from '../../components/ui'
+import { Badge, Button, Confirm, Input, Modal, NativeSelect } from '../../components/ui'
 import { db } from '../../db'
 import { usePlannerStore } from '../../store/usePlannerStore'
 import type { BlackGoldParticipant, BlackGoldParticipantRole, BlackGoldTeam, BlackGoldTeamId } from '../../types'
@@ -15,7 +15,7 @@ import { renderBlackGoldBriefing, type BlackGoldBriefingData, type BlackGoldBrie
 import { blackGoldBriefingCopy, type BlackGoldPhaseKey, type BlackGoldRoleKey } from './blackGoldBriefingCopy'
 import { blackGoldRosterIndex } from './blackGoldRoster'
 import { useMapPinch, zoomMapBetween } from './useMapPinch'
-import { BGB_PRE_START, bgbClock, bgbPhases, blackGoldPlanAt, formatBgbMinute, normalizeBgbTiming, blackGoldObjectiveName, blackGoldTacticalGroups, generateBlackGoldOpening, moveBlackGoldGroupMember, replaceBlackGoldPlayer, reserveOptions, validateBgbTiming } from './blackGoldStrategy'
+import { BGB_PRE_START, bgbClock, bgbPhases, blackGoldPlanAt, emptyBlackGoldTeam, formatBgbMinute, normalizeBgbTiming, blackGoldObjectiveName, blackGoldTacticalGroups, generateBlackGoldOpening, moveBlackGoldGroupMember, replaceBlackGoldPlayer, reserveOptions, validateBgbTiming } from './blackGoldStrategy'
 import './black-gold.css'
 import './black-gold-timeline.css'
 
@@ -32,26 +32,8 @@ const zoomLimits = {
   clampZoom,
 }
 const createTeams = (): BlackGoldTeam[] => [
-  {
-    id: 'team-a',
-    name: 'Team A',
-    eventTime: '',
-    participants: [],
-    side: 'blue',
-    ownBase: 'south-west',
-    mapVersion: BGB_MAP_VERSION,
-    updatedAt: now(),
-  },
-  {
-    id: 'team-b',
-    name: 'Team B',
-    eventTime: '',
-    participants: [],
-    side: 'blue',
-    ownBase: 'south-west',
-    mapVersion: BGB_MAP_VERSION,
-    updatedAt: now(),
-  },
+  emptyBlackGoldTeam('team-a', now()),
+  emptyBlackGoldTeam('team-b', now()),
 ]
 
 function migrateTeam(record: BlackGoldTeam, fallback: BlackGoldTeam): BlackGoldTeam {
@@ -157,6 +139,7 @@ export function BlackGoldBattlefield({ canEdit = true, locale = currentSiteLocal
   const teamsRef = useRef<BlackGoldTeam[]>(createTeams())
   const [teams, setTeams] = useState(teamsRef.current)
   const [activeTeamId, setActiveTeamId] = useState<BlackGoldTeamId>('team-a')
+  const [resetTarget, setResetTarget] = useState<BlackGoldTeamId>()
   const [loaded, setLoaded] = useState(false)
   const [size, setSize] = useState({ width: 900, height: 580 })
   const [camera, setCamera] = useState(initialCamera)
@@ -420,12 +403,21 @@ export function BlackGoldBattlefield({ canEdit = true, locale = currentSiteLocal
   }
 
   function switchTeam(id: BlackGoldTeamId) {
+    setResetTarget(undefined)
     setActiveTeamId(id)
     setEditingGroups(false)
     setPlayerId('')
     setSelectedId(undefined)
     setReplacement(undefined)
     selectMinute(BGB_PRE_START)
+  }
+
+  function resetTeam() {
+    if (!canEdit || !loaded || resetTarget !== activeTeamId) return
+    switchTeam(activeTeamId)
+    setRole('active')
+    setBriefingOpen(false)
+    updateTeam(current => emptyBlackGoldTeam(current.id, now()))
   }
 
   function addMember() {
@@ -741,6 +733,11 @@ export function BlackGoldBattlefield({ canEdit = true, locale = currentSiteLocal
             <Badge tone="muted">
               {reserves.length}/{BGB_RESERVE_LIMIT} reserves
             </Badge>
+            {canEdit && <Button className="bgb-reset-team" variant="secondary"
+              disabled={!loaded || !(team.participants.length || team.eventTime || team.timing || team.strategy?.length || team.substitutions?.length)}
+              onClick={() => setResetTarget(team.id)}>
+              <RotateCcw />Reset {team.name}
+            </Button>}
           </div>
         </section>
         {canEdit && (
@@ -1132,6 +1129,13 @@ export function BlackGoldBattlefield({ canEdit = true, locale = currentSiteLocal
           </div>
         </div>
       </Modal>
+      <Confirm
+        open={canEdit && resetTarget === team.id}
+        onOpenChange={open => { if (!open) setResetTarget(undefined) }}
+        title={`Reset ${team.name}?`}
+        description="This clears the selected team's starters, reserves, positions, tactics, substitutions and event time. Match timings return to their defaults."
+        onConfirm={resetTeam}
+      />
       <Modal
         open={canEdit && Boolean(replacement)}
         onOpenChange={(open) => {
