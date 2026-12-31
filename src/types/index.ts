@@ -86,6 +86,12 @@ export interface MapTower {
   createdAt: string;
   updatedAt: string;
 }
+export type SupremacyMode = 'alliance' | 'power'
+export interface SupremacyPlan {
+  id: SupremacyMode
+  capturedAt: string
+  towers: (MapTower & { tag: string; power: number; rank: number })[]
+}
 export interface TerritoryBoundary {
   territoryId: string;
   /** Legacy polygon vertices, retained so older saved plans still render. */

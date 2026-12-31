@@ -6,6 +6,7 @@ import type { MapTower, StateAllianceRanking, TerritoryBoundary } from '../../ty
 import { CAPITAL, clampCoordinate, exportCamera, project, TILE_HEIGHT, TILE_WIDTH, unproject, type Camera, type MapPoint, type Rect, type TerritoryPoint } from './mapGeometry'
 import { fixedSpriteWidth, prepareTerritoryBoundaryGeometry, renderBattleMap } from './mapRenderer'
 import { BlackGoldBattlefield } from './BlackGoldBattlefield'
+import { SupremacyMap } from './SupremacyMap'
 import { capturedPositionForMember, hivePlacementForMember, type HiveMemberIdentity } from './hiveFindMe'
 import { useMapPinch, zoomMapBetween } from './useMapPinch'
 import { useHivePlanner } from './useHivePlanner'
@@ -928,14 +929,16 @@ function GameMap({ hiveMode, canEdit, currentMember, publicViewer = false }: {
 export function BattleMap({ canEdit = true, currentMember, locale, publicViewer = false }: {
   canEdit?: boolean; currentMember?: HiveMemberIdentity; locale?: string; publicViewer?: boolean
 }) {
-  const [battlefield, setBattlefield] = useState<'game' | 'hive' | 'black-gold'>('game')
+  const [battlefield, setBattlefield] = useState<'game' | 'hive' | 'black-gold' | 'supremacy'>('game')
   return <div className="battle-map-page">
     <nav className="battlefield-switch" aria-label="Battlefield type">
       <button className={battlefield === 'game' ? 'active' : ''} onClick={() => setBattlefield('game')}>Game Map</button>
+      {!publicViewer && <button className={battlefield === 'supremacy' ? 'active' : ''} onClick={() => setBattlefield('supremacy')}>State of Supremacy</button>}
       {!publicViewer && <button className={battlefield === 'hive' ? 'active' : ''} onClick={() => setBattlefield('hive')}>Hive Planner</button>}
       {!publicViewer && <button className={battlefield === 'black-gold' ? 'active' : ''} onClick={() => setBattlefield('black-gold')}>Black Gold Battlefield</button>}
     </nav>
-    {battlefield === 'black-gold' ? <BlackGoldBattlefield canEdit={canEdit} locale={locale} /> :
+    {battlefield === 'supremacy' ? <SupremacyMap canEdit={canEdit} /> :
+      battlefield === 'black-gold' ? <BlackGoldBattlefield canEdit={canEdit} locale={locale} /> :
       <GameMap key={battlefield} hiveMode={battlefield === 'hive'} canEdit={canEdit} currentMember={currentMember} publicViewer={publicViewer} />}
   </div>
 }

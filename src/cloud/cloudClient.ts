@@ -5,7 +5,7 @@ import type { AllianceProfile, BlackGoldTeam, MapTower, OfficerNote, Plan, Playe
 
 export const CLOUD_API_URL='https://kvi-planner-cloud-api.graciousdrive32.chatgpt.site'
 export type CloudRole='viewer'|'member'|'r4'|'r5'
-export interface CloudSnapshot{version:1;players:Player[];plans:Plan[];activePlanId:string;mapTowers:MapTower[];blackGoldTeams?:BlackGoldTeam[];hivePlan?:StoredHivePlan;territoryBoundaryPlan?:StoredTerritoryBoundaryPlan;allianceProfile:AllianceProfile|null;officerNotes:OfficerNote[];stateSnapshots:StateSnapshot[]}
+export interface CloudSnapshot{version:1;players:Player[];plans:Plan[];activePlanId:string;mapTowers:MapTower[];blackGoldTeams?:BlackGoldTeam[];hivePlan?:StoredHivePlan;territoryBoundaryPlan?:StoredTerritoryBoundaryPlan;supremacyPlans?:import('../types').SupremacyPlan[];allianceProfile:AllianceProfile|null;officerNotes:OfficerNote[];stateSnapshots:StateSnapshot[]}
 export interface CloudStateResponse{state:CloudSnapshot|null;revision:number;updatedAt:string|null}
 export interface GuestbookEntry { id:string; authorName:string; message:string; createdAt:string; updatedAt:string; score:number; ownVote:-1|0|1; canDelete:boolean }
 export interface MemberProfileCommunity { profile:{uid:string;name:string}; privateNotes?:string; entries:GuestbookEntry[] }
@@ -97,22 +97,23 @@ export const voteGuestbookEntry=(token:string,entryId:string,vote:-1|0|1)=>reque
 
 export async function collectCloudSnapshot(): Promise<CloudSnapshot> {
   const state = usePlannerStore.getState()
-  const [mapTowers, blackGoldTeams, hivePlan, territoryBoundaryPlan, allianceProfile, officerNotes, stateSnapshots] = await Promise.all([
+  const [mapTowers, blackGoldTeams, hivePlan, territoryBoundaryPlan, allianceProfile, officerNotes, stateSnapshots, supremacyPlans] = await Promise.all([
     db.mapTowers.toArray(), db.blackGoldTeams.toArray(), db.hivePlans.get('primary'),
     db.territoryBoundaryPlans.get('primary'),
     db.allianceProfiles.get('primary'), db.officerNotes.toArray(),
     db.stateSnapshots.orderBy('capturedAt').reverse().limit(30).toArray(),
+    db.supremacyPlans.toArray(),
   ])
   return {
     version: 1, players: structuredClone(state.players), plans: structuredClone(state.plans),
-    activePlanId: state.activePlanId, mapTowers, blackGoldTeams, hivePlan, territoryBoundaryPlan,
+    activePlanId: state.activePlanId, mapTowers, blackGoldTeams, hivePlan, territoryBoundaryPlan, supremacyPlans,
     allianceProfile: allianceProfile ?? null, officerNotes, stateSnapshots,
   }
 }
 export async function applyCloudSnapshot(snapshot: CloudSnapshot) {
   const tables = [
     db.players, db.plans, db.mapTowers, db.blackGoldTeams, db.hivePlans, db.territoryBoundaryPlans,
-    db.allianceProfiles, db.officerNotes, db.stateSnapshots,
+    db.allianceProfiles, db.officerNotes, db.stateSnapshots, db.supremacyPlans,
   ]
   await db.transaction('rw', tables, async () => {
     await Promise.all(tables.map(table => table.clear()))
@@ -120,6 +121,7 @@ export async function applyCloudSnapshot(snapshot: CloudSnapshot) {
       db.players.bulkPut(snapshot.players),
       db.plans.bulkPut(snapshot.plans),
       db.mapTowers.bulkPut(snapshot.mapTowers ?? []),
+      db.supremacyPlans.bulkPut(snapshot.supremacyPlans ?? []),
       db.blackGoldTeams.bulkPut(snapshot.blackGoldTeams ?? []),
       snapshot.hivePlan && db.hivePlans.put(snapshot.hivePlan),
       snapshot.territoryBoundaryPlan && db.territoryBoundaryPlans.put(snapshot.territoryBoundaryPlan),

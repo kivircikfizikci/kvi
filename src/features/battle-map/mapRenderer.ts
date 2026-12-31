@@ -14,6 +14,7 @@ interface RenderOptions {
   pointer?: MapPoint | null
   exportMode?: boolean
   exportTextScale?: number
+  defense?: Rect
   territories?: TerritoryPoint[]
   structures?: MapSeasonStructure[]
   fixedBuildingAssets?: { capital?: MapBuildingAssetKey }
@@ -568,21 +569,30 @@ export function renderBattleMap(ctx:CanvasRenderingContext2D,w:number,h:number,c
       options.hive.invalidChamber ? '#f48982' : '#a6eb8e')
     if (editing) drawHiveAreaHandles(ctx, camera, w, h, box)
   }
+  if (options.defense) {
+    const { minX, maxX, minY, maxY } = options.defense
+    area(ctx,camera,w,h,minX,maxX,minY,maxY,'#bc34364d','#ff7878')
+  }
   for (const tower of visibleTowers) {
     const selected = tower.id === options.selectedId
-    const fill = tower.departed ? 'rgba(255,60,70,.38)' : selected ? 'rgba(87,180,255,.3)' : 'rgba(74,146,210,.18)'
-    const stroke = selected && !tower.departed ? '#7dd3fc' : tower.color
+    const fill = options.defense ? tower.color + (selected ? 'a6' : '55') : tower.departed ? 'rgba(255,60,70,.38)' : selected ? 'rgba(87,180,255,.3)' : 'rgba(74,146,210,.18)'
+    const stroke = selected && !tower.departed ? options.defense ? '#ffffff' : '#7dd3fc' : tower.color
     area(ctx, camera, w, h, tower.x-1, tower.x+1, tower.y-1, tower.y+1, fill, stroke)
   }
   const scale=Math.max(.72,Math.min(1.35,camera.zoom*5))
   const fixed=(options.exportMode?[...TURRETS,CAPITAL]:[...ARMORIES,...TURRETS,CAPITAL]).sort((a,b)=>b.y-a.y||a.x-b.x)
   for(const b of fixed){
     const footprint=b.type==='turret'?fixedBuildingFootprint(b):null,point=footprint?{x:(footprint.minX+footprint.maxX)/2,y:(footprint.minY+footprint.maxY)/2}:b,p=project(point,camera,w,h)
-    const color=b.type==='capital'?'#d9a52e':b.type==='turret'?'#b76b2d':'#5e7f99',width=fixedSpriteWidth(b.type,camera.zoom)
+    const color=b.type==='capital'?'#d9a52e':b.type==='turret'?'#b76b2d':'#5e7f99'
+    const width=options.defense ? Math.min(fixedSpriteWidth(b.type,camera.zoom), b.size * TILE_HEIGHT * camera.zoom) : fixedSpriteWidth(b.type,camera.zoom)
     const assetKey=b.type==='capital'?(options.fixedBuildingAssets?.capital??'capital'):b.type
     if(camera.zoom>=MIN_SPRITE_ZOOM&&!drawBuildingSprite(ctx,p,assetKey,width))marker(ctx,p.x,p.y,b.type,color,scale)
     if(b.type!=='turret'){
       const labelType=b.type
+      if (options.defense && labelType === 'capital') {
+        drawMapLabel(ctx, p.x, p.y + width * .25, 'Capital', options.capitalOwner?.tag ?? 'X:496 Y:494', color)
+        continue
+      }
       drawScaledLabel(ctx,{x:p.x,y:p.y+width*.34},exportTextScale,labelPoint=>
         drawFixedBuildingLabel(ctx,labelPoint,b.name,labelType,color,camera.zoom,Boolean(options.exportMode),labelType==='capital'?options.capitalOwner:undefined))
     }
@@ -592,6 +602,21 @@ export function renderBattleMap(ctx:CanvasRenderingContext2D,w:number,h:number,c
   const plotHeight = 3 * TILE_HEIGHT * camera.zoom
   for(const t of sortedTowers){
     const p=project(t,camera,w,h)
+    if (options.defense) {
+      const width = 3 * TILE_WIDTH * camera.zoom
+      const height = 3 * TILE_HEIGHT * camera.zoom
+      if (height >= 28) {
+        drawHiveShelterLabel(ctx, p, t, camera.zoom, t.id === options.selectedId, height >= 39 ? t.totalPower : undefined)
+      } else {
+        ctx.save()
+        ctx.textAlign = 'center'
+        ctx.fillStyle = '#fff'
+        ctx.font = 'bold 11px system-ui'
+        ctx.fillText(t.name, p.x, p.y + 4, width - 3)
+        ctx.restore()
+      }
+      continue
+    }
     const markerScale = options.hive ? Math.min(scale, camera.zoom * 5.5) : scale
     const markerColor = t.id === options.selectedId && !t.departed ? '#bceaff' : t.color
     if (options.hive?.showPower && t.totalPower != null) {
@@ -618,7 +643,16 @@ export function renderBattleMap(ctx:CanvasRenderingContext2D,w:number,h:number,c
   }
   if(options.pointer&&camera.zoom>=.2){const p={x:clampCoordinate(options.pointer.x),y:clampCoordinate(options.pointer.y)},s=project(p,camera,w,h),rx=(TILE_WIDTH/2)*camera.zoom,ry=(TILE_HEIGHT/2)*camera.zoom;ctx.strokeStyle='#f5a55a';ctx.lineWidth=2;ctx.strokeRect(s.x-rx,s.y-ry,rx*2,ry*2);ctx.fillStyle='#f6c48e';ctx.font='12px Inter, system-ui';ctx.fillText(`X:${p.x} Y:${p.y}`,s.x+10,s.y-10)}
   ctx.fillStyle='rgba(7,10,15,.78)';ctx.fillRect(12,h-38,255,26);ctx.fillStyle='#c5cfdd';ctx.font='12px Inter, system-ui';ctx.fillText(`Center X:${Math.round(camera.x)} Y:${Math.round(camera.y)}  ·  ${Math.round(camera.zoom*100)}%`,22,h-21)
-  if(camera.zoom>=.045&&!options.exportMode)for(const turret of TURRETS){const footprint=fixedBuildingFootprint(turret),p=project({x:(footprint.minX+footprint.maxX)/2,y:(footprint.minY+footprint.maxY)/2},camera,w,h);drawNameLabel(ctx,p,turret.name,'#b76b2d',camera.zoom)}
+  if(options.defense && camera.zoom >= .12) for (const turret of TURRETS) {
+    const p = project({ x: turret.x - .5, y: turret.y - .5 },camera,w,h)
+    ctx.save()
+    ctx.font = 'bold 12px system-ui'
+    ctx.textAlign = 'center'
+    ctx.fillStyle = '#fff'
+    ctx.fillText('T' + turret.id.slice(-1),p.x,p.y + 4)
+    ctx.restore()
+  }
+  if(!options.defense&&camera.zoom>=.045&&!options.exportMode)for(const turret of TURRETS){const footprint=fixedBuildingFootprint(turret),p=project({x:(footprint.minX+footprint.maxX)/2,y:(footprint.minY+footprint.maxY)/2},camera,w,h);drawNameLabel(ctx,p,turret.name,'#b76b2d',camera.zoom)}
   if(camera.zoom<MIN_SPRITE_ZOOM)for(const territory of visibleTerritories){const p=project(territory,camera,w,h),boundary=options.territoryBoundaries?.find(item=>item.territoryId===territory.id);drawScaledLabel(ctx,p,exportTextScale,labelPoint=>drawLowZoomTerritoryBadge(ctx,labelPoint,territory,boundary,camera.zoom))}
   else if(camera.zoom<.055)for(const territory of visibleTerritories){const p=project(territory,camera,w,h),boundary=options.territoryBoundaries?.find(item=>item.territoryId===territory.id);drawScaledLabel(ctx,p,exportTextScale,labelPoint=>drawCompactTerritoryBadge(ctx,labelPoint,territory,boundary,camera.zoom,Boolean(options.exportMode)))}
   else for(const territory of visibleTerritories){const p=project(territory,camera,w,h),boundary=options.territoryBoundaries?.find(item=>item.territoryId===territory.id),width=territorySpriteWidth(territory,camera.zoom);drawScaledLabel(ctx,{x:p.x,y:p.y+width*.28},exportTextScale,labelPoint=>drawTerritoryLabel(ctx,labelPoint,territory,boundary,camera.zoom,Boolean(options.exportMode),options.goldSandRates?.[territory.level]))}
@@ -631,6 +665,7 @@ export function renderBattleMap(ctx:CanvasRenderingContext2D,w:number,h:number,c
       else drawPlaceLabel(ctx,localPoint,badge,'Merchant Guild',undefined,'#d99b43','#ffe2a2',camera.zoom)
     })
   }
+  if (options.defense) return
   for (const t of sortedTowers) {
     if (options.hive ? !showHiveLabels && t.id !== options.selectedId : !showPlayerDetails) continue
     const p = project(t, camera, w, h)

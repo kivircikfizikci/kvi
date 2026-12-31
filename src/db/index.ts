@@ -1,4 +1,5 @@
 import Dexie, { type EntityTable } from 'dexie'
+import type { SupremacyPlan } from '../types'
 import type { AllianceProfile, BlackGoldTeam, MapTower, OfficerNote, Plan, Player, StateSnapshot, StoredHivePlan, StoredTerritoryBoundaryPlan } from '../types'
 
 class PlannerDatabase extends Dexie {
@@ -8,6 +9,7 @@ class PlannerDatabase extends Dexie {
   blackGoldTeams!: EntityTable<BlackGoldTeam, 'id'>
   hivePlans!: EntityTable<StoredHivePlan, 'id'>
   territoryBoundaryPlans!: EntityTable<StoredTerritoryBoundaryPlan, 'id'>
+  supremacyPlans!: EntityTable<SupremacyPlan, 'id'>
   allianceProfiles!: EntityTable<AllianceProfile, 'id'>
   officerNotes!: EntityTable<OfficerNote, 'id'>
   stateSnapshots!: EntityTable<StateSnapshot, 'id'>
@@ -22,6 +24,7 @@ class PlannerDatabase extends Dexie {
     this.version(6).stores({ players: 'id, uid, name, totalPower, availability, active', plans: 'id, name, updatedAt', mapTowers: 'id, name, x, y, updatedAt', blackGoldTeams: 'id, updatedAt', allianceProfiles: 'id, name, tag, state, updatedAt', officerNotes: 'id, status, updatedAt', stateSnapshots: 'id, capturedAt' })
     this.version(7).stores({ hivePlans: 'id' })
     this.version(8).stores({ territoryBoundaryPlans: 'id, updatedAt' })
+    this.version(9).stores({ supremacyPlans: 'id' })
   }
 }
 export const db = new PlannerDatabase()
