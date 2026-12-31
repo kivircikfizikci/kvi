@@ -12,6 +12,29 @@ const snapshot = {
 }
 const distance = (p: { x: number; y: number }) => (p.x - CAPITAL.x) ** 2 + (p.y - CAPITAL.y) ** 2
 describe('Capital defense', () => {
+  it.each(['alliance', 'power'] as const)('fills the four inner edges in %s mode', mode => {
+    const { towers } = generateDefense(snapshot, mode)
+    const occupied = (x: number, y: number) => towers.some(t => Math.abs(t.x - x) <= 1 && Math.abs(t.y - y) <= 1)
+    for (let x = defenseZone.minX; x <= defenseZone.maxX; x++) {
+      expect(occupied(x, defenseZone.maxY + 1)).toBe(true)
+      expect(occupied(x, defenseZone.minY - 1)).toBe(true)
+    }
+    for (let y = defenseZone.minY; y <= defenseZone.maxY; y++) {
+      expect(occupied(defenseZone.minX - 1, y)).toBe(true)
+      expect(occupied(defenseZone.maxX + 1, y)).toBe(true)
+    }
+    const limits = new Map<string, number>()
+    const sector = (p: { x: number; y: number }) => mode === 'power' ? 'all' : defenseSide(p)
+    for (const t of towers) limits.set(sector(t), Math.max(limits.get(sector(t)) ?? 0, distance(t)))
+    for (let x = CAPITAL.x - 20; x <= CAPITAL.x + 20; x++) {
+      for (let y = CAPITAL.y - 20; y <= CAPITAL.y + 20; y++) {
+        if (distance({ x, y }) >= (limits.get(sector({ x, y })) ?? 0)) continue
+        if (x >= defenseZone.minX - 1 && x <= defenseZone.maxX + 1 &&
+            y >= defenseZone.minY - 1 && y <= defenseZone.maxY + 1) continue
+        expect(validateTowerPosition(x, y, towers, undefined, ACTIVE_MAP_SEASON.structures)).not.toBeNull()
+      }
+    }
+  })
   it.each(['alliance', 'power'] as const)('places all 150 defenders legally in %s mode', mode => {
     const { towers } = generateDefense(snapshot, mode)
     expect(new Set(towers.map(t => t.id)).size).toBe(150)

@@ -45,28 +45,44 @@ export function moveDefender(plan: SupremacyPlan, id: string, point: MapPoint) {
   return { ...plan, towers: plan.towers.map(t => t.id === id ? { ...t, ...point } : t) }
 }
 
-// Each ring adds a full 3×3 tower width on all four sides.
-function defenseSlots(count: number, side?: Side) {
+// Run clockwise, starting each edge next to the previous one. This keeps
+// all four edges flush even when the zone dimensions are not multiples of 3.
+function defenseSlots(count: number, byAlliance: boolean) {
   const slots: MapPoint[] = []
-  for (let ring = 0; slots.length < count; ring++) {
-    const left = defenseZone.minX - 2 - ring * 3
-    const right = defenseZone.maxX + 2 + ring * 3
-    const bottom = defenseZone.minY - 2 - ring * 3
-    const top = bottom + Math.ceil((defenseZone.maxY + 2 + ring * 3 - bottom) / 3) * 3
-    const add = (x: number, y: number) => {
+  const left = defenseZone.minX - 2, right = defenseZone.maxX + 2
+  const bottom = defenseZone.minY - 2, top = defenseZone.maxY + 2
+  const add = (x: number, y: number) => {
+    const point = { x, y }
+    if (canPlace(point, [])) slots.push(point)
+  }
+  for (let x = left + 3; x < right; x += 3) add(x, top)
+  for (let y = top - 3; y > bottom; y -= 3) add(right, y)
+  for (let x = right - 3; x > left; x -= 3) add(x, bottom)
+  for (let y = bottom + 3; y < top; y += 3) add(left, y)
+  const order = (a: MapPoint, b: MapPoint) => distance(a, CAPITAL) - distance(b, CAPITAL) || a.y - b.y || a.x - b.x
+  if (!count) return []
+  // Build a common set of non-overlapping positions before splitting by side.
+  const candidates: MapPoint[] = []
+  const radius = 15 + Math.ceil(Math.sqrt(count) * 4)
+  for (let x = CAPITAL.x - radius; x <= CAPITAL.x + radius; x++) {
+    for (let y = CAPITAL.y - radius; y <= CAPITAL.y + radius; y++) {
       const point = { x, y }
-      if ((!side || defenseSide(point) === side) && canPlace(point, [])) slots.push(point)
-    }
-    for (let x = left; x <= right; x += 3) {
-      add(x, bottom)
-      add(x, top)
-    }
-    for (let y = bottom + 3; y < top; y += 3) {
-      add(left, y)
-      add(right, y)
+      if (canPlace(point, [])) candidates.push(point)
     }
   }
-  return slots.sort((a, b) => distance(a, CAPITAL) - distance(b, CAPITAL) || a.y - b.y || a.x - b.x)
+  const capacity = new Map<Side, number>()
+  const record = (point: MapPoint) => {
+    const side = defenseSide(point)
+    capacity.set(side, (capacity.get(side) ?? 0) + 1)
+  }
+  slots.forEach(record)
+  for (const point of candidates.sort(order)) {
+    if (byAlliance ? sides.every(side => (capacity.get(side) ?? 0) >= count) : slots.length >= count) break
+    if (slots.some(t => Math.abs(t.x - point.x) < 3 && Math.abs(t.y - point.y) < 3)) continue
+    slots.push(point)
+    record(point)
+  }
+  return slots.sort(order)
 }
 
 export function generateDefense(snapshot: StateSnapshot, mode: SupremacyMode): SupremacyPlan {
@@ -93,18 +109,26 @@ export function generateDefense(snapshot: StateSnapshot, mode: SupremacyMode): S
     })
     return point
   }
+  const slots = defenseSlots(players.length, mode === 'alliance')
   if (mode === 'power') {
-    const slots = defenseSlots(players.length)
     players.forEach((player, i) => place(player, slots[i]))
   } else {
-    const sectors = sides.map(side => ({ side: side as Side, count: 0, groups: [] as StatePlayerRanking[][] }))
+    const sectors = sides.map(side => ({
+      count: 0, groups: [] as StatePlayerRanking[][],
+      slots: slots.filter(point => defenseSide(point) === side),
+    }))
     for (const group of [...groups.values()].sort((a, b) => b.length - a.length)) {
-      const sector = sectors.reduce((a, b) => a.count <= b.count ? a : b)
+      const cost = (sector: typeof sectors[number]) => {
+        const last = sector.slots[sector.count + group.length - 1]
+        return last ? distance(last, CAPITAL) : Infinity
+      }
+      const sector = sectors.reduce((a, b) => cost(a) <= cost(b) ? a : b)
       sector.groups.push(group)
       sector.count += group.length
     }
     for (const sector of sectors) {
-      const slots = defenseSlots(sector.count, sector.side)
+      // Reserve the closest positions before clustering, so no inner gap is skipped.
+      const slots = sector.slots.slice(0, sector.count)
       for (const group of sector.groups) {
         const cluster: MapPoint[] = []
         for (const player of group) {
