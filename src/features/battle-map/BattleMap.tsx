@@ -815,7 +815,7 @@ function GameMap({ hiveMode, canEdit, currentMember, publicViewer = false }: {
         </div>
         <div className="territory-boundary-status">
           <strong>{selectedBuilding.name}</strong>
-          <span>X:{selectedBuilding.x} · Y:{selectedBuilding.y} · {capitalSelected ? '+1,500 Gold Sand/h' : hasSavedBoundary ? 'Boundary saved' : 'Not drawn'} · {boundaryOwnerId === 'neutral' ? 'Neutral' : 'Occupied'}</span>
+          <span>X:{selectedBuilding.x} · Y:{selectedBuilding.y}{!capitalSelected && <> · {hasSavedBoundary ? 'Boundary saved' : 'Not drawn'}</>} · {boundaryOwnerId === 'neutral' ? 'Neutral' : 'Occupied'}</span>
         </div>
         <div className="territory-ownership-action">
           <Button variant="secondary" disabled={!capitalSelected && !hasSavedBoundary} onClick={() => void saveBoundaryOwnership()}><Save />Save ownership</Button>

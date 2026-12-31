@@ -149,7 +149,7 @@ function drawFixedBuildingLabel(ctx:CanvasRenderingContext2D,point:MapPoint,name
   const tag=owner?.tag?`[${owner.tag}]`:undefined
   if(zoom<.055)drawBandBadge(ctx,point,'7',tag??name,owner?.color??accent,'#f4eee5',zoom)
   else drawPlaceLabel(ctx,point,'7',owner?(exportMode&&tag?tag:`${tag??''} ${owner.name}`.trim()):name,
-    owner?'Capital · +1,500 Gold Sand/h':undefined,owner?.color??accent,'#f5f0e8',zoom)
+    undefined,owner?.color??accent,'#f5f0e8',zoom)
 }
 const MIN_SPRITE_ZOOM=.025
 const ICON_BADGE_HEIGHT=18
