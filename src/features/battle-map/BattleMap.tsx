@@ -67,7 +67,7 @@ function GameMap({ hiveMode, canEdit, currentMember, publicViewer = false }: {
   const [showAllianceMembers, setShowAllianceMembers] = useState(true)
   const [selectedSeasonId, setSelectedSeasonId] = useState(ACTIVE_MAP_SEASON.id)
   const activeSeason = mapSeason(selectedSeasonId)
-  const ownershipEnabled = activeSeason.ownership === 'live'
+  const ownershipEnabled = !publicViewer && activeSeason.ownership === 'live'
   const territories = activeSeason.territories
   const seasonLegend = useMemo(() => [1, 2, 3, 4, 5, 6].map(level => ({
     level,
@@ -120,7 +120,7 @@ function GameMap({ hiveMode, canEdit, currentMember, publicViewer = false }: {
   const mapTowers = hiveMode
     ? myPosition && !hive.placements.some(placement => placement.playerId === myPosition.id)
       ? [...hiveTowers, myPosition] : hiveTowers
-    : showAllianceMembers ? towers : []
+    : !publicViewer && showAllianceMembers ? towers : []
   const visibleTowers = shelterPreview && !shelterPreview.invalid
     ? mapTowers.map(tower => {
         if (tower.id === shelterPreview.id) return { ...tower, ...shelterPreview.point }
@@ -149,6 +149,7 @@ function GameMap({ hiveMode, canEdit, currentMember, publicViewer = false }: {
   }, [boundaries])
 
   useEffect(() => {
+    if (publicViewer) return
     let active = true
     const load = async () => {
       const [profile, roster] = await Promise.all([
@@ -183,9 +184,13 @@ function GameMap({ hiveMode, canEdit, currentMember, publicViewer = false }: {
       active = false
       window.removeEventListener('planner-local-change', refresh)
     }
-  }, [hiveMode])
+  }, [hiveMode, publicViewer])
 
   useEffect(() => {
+    if (publicViewer) {
+      setBoundaries(activeSeason.boundaries)
+      return
+    }
     let active = true
     const load = async () => {
       const [plan, snapshot] = await Promise.all([
@@ -232,7 +237,7 @@ function GameMap({ hiveMode, canEdit, currentMember, publicViewer = false }: {
     refresh()
     window.addEventListener('planner-local-change', refresh)
     return () => { active = false; window.removeEventListener('planner-local-change', refresh) }
-  }, [activeSeason, canEdit, ownershipEnabled, territories])
+  }, [activeSeason, canEdit, ownershipEnabled, publicViewer, territories])
 
   useEffect(() => {
     if (ownershipEnabled) return
@@ -278,7 +283,7 @@ function GameMap({ hiveMode, canEdit, currentMember, publicViewer = false }: {
       territories: !hiveMode ? territories : undefined,
       structures: !hiveMode ? activeSeason.structures : undefined,
       fixedBuildingAssets: !hiveMode ? activeSeason.fixedBuildingAssets : undefined,
-      capitalOwner: !hiveMode ? capitalOwner : undefined,
+      capitalOwner: !hiveMode && ownershipEnabled ? capitalOwner : undefined,
       goldSandRates: !hiveMode && activeSeason.id === 'season-2' ? TERRITORY_GOLD_SAND_PER_HOUR : undefined,
       territoryBoundaries: !hiveMode ? boundaries : undefined,
       territoryEditor: !hiveMode && isKviBoundaryAdmin && boundaryEditingEnabled ? {
@@ -939,6 +944,6 @@ export function BattleMap({ canEdit = true, currentMember, locale, publicViewer 
     </nav>
     {battlefield === 'supremacy' ? <SupremacyMap canEdit={canEdit} /> :
       battlefield === 'black-gold' ? <BlackGoldBattlefield canEdit={canEdit} locale={locale} /> :
-      <GameMap key={battlefield} hiveMode={battlefield === 'hive'} canEdit={canEdit} currentMember={currentMember} publicViewer={publicViewer} />}
+      <GameMap key={publicViewer ? 'public' : battlefield} hiveMode={battlefield === 'hive'} canEdit={canEdit} currentMember={currentMember} publicViewer={publicViewer} />}
   </div>
 }
