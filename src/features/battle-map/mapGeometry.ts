@@ -55,7 +55,7 @@ export const TURRETS:FixedBuilding[]=[
   {id:'turret-1',name:'Turret 1',type:'turret',x:489,y:501,size:2},
   {id:'turret-2',name:'Turret 2',type:'turret',x:489,y:487,size:2},
   {id:'turret-3',name:'Turret 3',type:'turret',x:504,y:501,size:2},
-  {id:'turret-4',name:'Turret 4',type:'turret',x:504,y:486,size:2},
+  {id:'turret-4',name:'Turret 4',type:'turret',x:504,y:487,size:2},
 ]
 export const ARMORIES:FixedBuilding[]=[
   {id:'armory-1',name:'Armory 1',type:'armory',x:462,y:460,size:9},

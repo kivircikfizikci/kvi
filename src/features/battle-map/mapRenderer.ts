@@ -583,6 +583,22 @@ export function renderBattleMap(ctx:CanvasRenderingContext2D,w:number,h:number,c
   const fixed=(options.exportMode?[...TURRETS,CAPITAL]:[...ARMORIES,...TURRETS,CAPITAL]).sort((a,b)=>b.y-a.y||a.x-b.x)
   for(const b of fixed){
     const footprint=b.type==='turret'?fixedBuildingFootprint(b):null,point=footprint?{x:(footprint.minX+footprint.maxX)/2,y:(footprint.minY+footprint.maxY)/2}:b,p=project(point,camera,w,h)
+    if (footprint) {
+      const { minX, maxX, minY, maxY } = footprint
+      area(ctx, camera, w, h, minX, maxX, minY, maxY, '#f4a33b66', '#ffc264')
+      if (camera.zoom >= .12) {
+        const halfWidth = TILE_WIDTH * camera.zoom
+        const halfHeight = TILE_HEIGHT * camera.zoom
+        ctx.beginPath()
+        ctx.moveTo(p.x - halfWidth, p.y)
+        ctx.lineTo(p.x + halfWidth, p.y)
+        ctx.moveTo(p.x, p.y - halfHeight)
+        ctx.lineTo(p.x, p.y + halfHeight)
+        ctx.strokeStyle = '#ffc264aa'
+        ctx.lineWidth = 1
+        ctx.stroke()
+      }
+    }
     const color=b.type==='capital'?'#d9a52e':b.type==='turret'?'#b76b2d':'#5e7f99'
     const width=options.defense ? Math.min(fixedSpriteWidth(b.type,camera.zoom), b.size * TILE_HEIGHT * camera.zoom) : fixedSpriteWidth(b.type,camera.zoom)
     const assetKey=b.type==='capital'?(options.fixedBuildingAssets?.capital??'capital'):b.type

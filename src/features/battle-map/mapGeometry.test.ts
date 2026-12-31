@@ -8,10 +8,10 @@ describe('battle map geometry',()=>{
    {minX:488,maxX:489,minY:500,maxY:501},
    {minX:488,maxX:489,minY:486,maxY:487},
    {minX:503,maxX:504,minY:500,maxY:501},
-   {minX:503,maxX:504,minY:485,maxY:486},
+   {minX:503,maxX:504,minY:486,maxY:487},
   ])
-  expect(validateTowerPosition(505,484,[])).toContain('Turret 4')
-  expect(validateTowerPosition(505,483,[])).toBeNull()
+  expect(validateTowerPosition(505,485,[])).toContain('Turret 4')
+  expect(validateTowerPosition(505,484,[])).toBeNull()
  })
  it('accepts all 37 measured tower centers while retaining the 2×2 turret corners',()=>{
   for (let y = 488; y <= 499; y++) {
