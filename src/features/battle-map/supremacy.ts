@@ -1,5 +1,5 @@
 import type { StatePlayerRanking, StateSnapshot, SupremacyMode, SupremacyPlan } from '../../types'
-import { CAPITAL, CAPITAL_BLOCKED, TURRETS, fixedBuildingFootprint, overlaps, validateTowerPosition, type MapPoint } from './mapGeometry'
+import { CAPITAL, CAPITAL_BLOCKED, CAPITAL_LANDING_STRIPS, TURRETS, fixedBuildingFootprint, validateTowerPosition, type MapPoint } from './mapGeometry'
 import { ACTIVE_MAP_SEASON } from './mapSeasons'
 import { territoryAllianceColor } from './territoryEconomy'
 
@@ -25,8 +25,7 @@ const sides: Side[] = ['Top', 'Bottom', 'Right', 'Left']
 
 function canPlace(point: MapPoint, towers: SupremacyPlan['towers'], ignoreId?: string) {
   const { x, y } = point
-  return !overlaps({ minX: x - 1, maxX: x + 1, minY: y - 1, maxY: y + 1 }, defenseZone) &&
-    !validateTowerPosition(x, y, towers, ignoreId, ACTIVE_MAP_SEASON.structures)
+  return !validateTowerPosition(x, y, towers, ignoreId, ACTIVE_MAP_SEASON.structures)
 }
 
 export function moveDefender(plan: SupremacyPlan, id: string, point: MapPoint) {
@@ -45,20 +44,22 @@ export function moveDefender(plan: SupremacyPlan, id: string, point: MapPoint) {
   return { ...plan, towers: plan.towers.map(t => t.id === id ? { ...t, ...point } : t) }
 }
 
-// Run clockwise, starting each edge next to the previous one. This keeps
-// all four edges flush even when the zone dimensions are not multiples of 3.
+// Reserve the measured inner lanes before filling the outer positions.
 function defenseSlots(count: number, byAlliance: boolean) {
   const slots: MapPoint[] = []
-  const left = defenseZone.minX - 2, right = defenseZone.maxX + 2
-  const bottom = defenseZone.minY - 2, top = defenseZone.maxY + 2
   const add = (x: number, y: number) => {
     const point = { x, y }
     if (canPlace(point, [])) slots.push(point)
   }
-  for (let x = left + 3; x < right; x += 3) add(x, top)
-  for (let y = top - 3; y > bottom; y -= 3) add(right, y)
-  for (let x = right - 3; x > left; x -= 3) add(x, bottom)
-  for (let y = bottom + 3; y < top; y += 3) add(left, y)
+  for (const strip of CAPITAL_LANDING_STRIPS) {
+    if (strip.minX === strip.maxX) {
+      // Leave room for the bottom row while covering the full vertical lane.
+      for (let y = strip.minY + 1; y <= strip.maxY; y += 3) add(strip.minX, y)
+    } else {
+      for (let x = strip.minX; x <= strip.maxX; x += 3) add(x, strip.minY)
+    }
+  }
+  for (let x = CAPITAL.x - 9; x <= CAPITAL.x + 9; x += 3) add(x, defenseZone.maxY + 2)
   const order = (a: MapPoint, b: MapPoint) => distance(a, CAPITAL) - distance(b, CAPITAL) || a.y - b.y || a.x - b.x
   if (!count) return []
   // Build a common set of non-overlapping positions before splitting by side.

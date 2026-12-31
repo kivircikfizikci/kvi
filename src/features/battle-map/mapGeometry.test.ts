@@ -3,6 +3,16 @@ import type { MapTower } from '../../types'
 import { ARMORIES,CAPITAL,CAPITAL_BLOCKED,LEVEL_1_TERRITORIES,LEVEL_2_TERRITORIES,LEVEL_3_TERRITORIES,LEVEL_4_TERRITORIES,LEVEL_5_TERRITORIES,LEVEL_6_TERRITORIES,TERRITORIES,centeredSquareFootprint,fixedBuildingFootprint,gridStepForZoom,isPanChord,project,TILE_HEIGHT,TILE_WIDTH,towerAtScreenPoint,TURRETS,unproject,validateTowerPosition } from './mapGeometry'
 
 describe('battle map geometry',()=>{
+ it('accepts all 37 measured tower centers while retaining the 2×2 turret corners',()=>{
+  for (let y = 488; y <= 499; y++) {
+   expect(validateTowerPosition(488,y,[])).toBeNull()
+   expect(validateTowerPosition(504,y,[])).toBeNull()
+  }
+  for (let x = 490; x <= 502; x++) expect(validateTowerPosition(x,486,[])).toBeNull()
+  for (const [x,y] of [[488,487],[488,500],[504,487],[504,500],[489,486],[503,486],[496,502],[489,494],[503,494],[496,487]]) {
+   expect(validateTowerPosition(x,y,[])).not.toBeNull()
+  }
+ })
  it('uses compact 60 by 40 pixel tiles at maximum zoom',()=>{expect({width:TILE_WIDTH,height:TILE_HEIGHT}).toEqual({width:60,height:40})})
  it('places the Capital marker at X:496 Y:494',()=>{expect(CAPITAL).toMatchObject({x:496,y:494})})
  it('round-trips map coordinates with Y increasing upward',()=>{const camera={x:496,y:496,zoom:1};const screen=project({x:504,y:487},camera,1200,800);const point=unproject(screen.x,screen.y,camera,1200,800);expect(point.x).toBeCloseTo(504);expect(point.y).toBeCloseTo(487);expect(project({x:462,y:539},camera,1200,800).y).toBeLessThan(project({x:462,y:460},camera,1200,800).y)})

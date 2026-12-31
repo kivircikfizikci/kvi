@@ -1,6 +1,6 @@
 import type { MapTower, TerritoryBoundary } from '../../types'
 import { formatPower } from '../../utils/format'
-import { ARMORIES, CAPITAL, TERRITORIES, type Camera, type MapPoint, type Rect, type TerritoryPoint, centeredSquareFootprint, clampCoordinate, fixedBuildingFootprint, gridStepForZoom, MAP_MAX, MAP_MIN, project, TILE_HEIGHT, TILE_WIDTH, TURRETS, unproject } from './mapGeometry'
+import { ARMORIES, CAPITAL, CAPITAL_LANDING_STRIPS, TERRITORIES, type Camera, type MapPoint, type Rect, type TerritoryPoint, centeredSquareFootprint, clampCoordinate, fixedBuildingFootprint, gridStepForZoom, MAP_MAX, MAP_MIN, project, TILE_HEIGHT, TILE_WIDTH, TURRETS, unproject } from './mapGeometry'
 import { chamberBounds, type HiveAreaChange } from './hiveLayout'
 import { SHIELD_ZONE_OUTLINE } from './shieldZone'
 import { centeredCellBounds, cellsToRuns } from './territoryBoundaries'
@@ -572,6 +572,9 @@ export function renderBattleMap(ctx:CanvasRenderingContext2D,w:number,h:number,c
   if (options.defense) {
     const { minX, maxX, minY, maxY } = options.defense
     area(ctx,camera,w,h,minX,maxX,minY,maxY,'#bc34364d','#ff7878')
+    for (const strip of CAPITAL_LANDING_STRIPS) {
+      area(ctx,camera,w,h,strip.minX,strip.maxX,strip.minY,strip.maxY,'#38b88a80','#73efb7')
+    }
   }
   for (const tower of visibleTowers) {
     const selected = tower.id === options.selectedId

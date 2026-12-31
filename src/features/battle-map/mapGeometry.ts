@@ -69,6 +69,12 @@ export const ARMORIES:FixedBuilding[]=[
 ]
 export const FIXED_BUILDINGS=[CAPITAL,...TURRETS,...ARMORIES]
 export const CAPITAL_BLOCKED={minX:489,maxX:503,minY:487,maxY:501}
+// Measured teleport coordinates refer to the center of a 3×3 player tower.
+export const CAPITAL_LANDING_STRIPS: Rect[] = [
+  { minX: 488, maxX: 488, minY: 488, maxY: 499 },
+  { minX: 490, maxX: 502, minY: 486, maxY: 486 },
+  { minX: 504, maxX: 504, minY: 488, maxY: 499 },
+]
 
 export function project(point:MapPoint,camera:Camera,width:number,height:number){
   return{x:width/2+(point.x-camera.x)*TILE_WIDTH*camera.zoom,y:height/2-(point.y-camera.y)*TILE_HEIGHT*camera.zoom}
@@ -108,8 +114,9 @@ export function fixedBuildingFootprint(building:FixedBuilding):Rect{
 export function validateTowerPosition(x:number,y:number,towers:MapTower[],ignoreId?:string,seasonObstacles:PlacementObstacle[]=[]):string|null{
   if(!Number.isInteger(x)||!Number.isInteger(y)||x<1||x>998||y<1||y>998)return'Tower center must stay between X:1–998 and Y:1–998.'
   const area=footprint(x,y,3)
-  if(overlaps(area,CAPITAL_BLOCKED))return'This 3×3 area overlaps the Capital no-teleport zone.'
-  for(const building of [...TURRETS,...ARMORIES])if(overlaps(area,fixedBuildingFootprint(building)))return`This area overlaps ${building.name}.`
+  const landing = CAPITAL_LANDING_STRIPS.some(strip => x >= strip.minX && x <= strip.maxX && y >= strip.minY && y <= strip.maxY)
+  if(!landing && overlaps(area,CAPITAL_BLOCKED))return'This 3×3 area overlaps the Capital no-teleport zone.'
+  for(const building of landing ? ARMORIES : [...TURRETS,...ARMORIES])if(overlaps(area,fixedBuildingFootprint(building)))return`This area overlaps ${building.name}.`
   for(const obstacle of seasonObstacles)if(overlaps(area,centeredSquareFootprint(obstacle)))return`This area overlaps the ${obstacle.name} no-teleport zone.`
   for(const tower of towers)if(tower.id!==ignoreId&&overlaps(area,footprint(tower.x,tower.y,3)))return`This area overlaps ${tower.name}.`
   return null
