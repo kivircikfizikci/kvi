@@ -3,6 +3,16 @@ import type { MapTower } from '../../types'
 import { ARMORIES,CAPITAL,CAPITAL_BLOCKED,LEVEL_1_TERRITORIES,LEVEL_2_TERRITORIES,LEVEL_3_TERRITORIES,LEVEL_4_TERRITORIES,LEVEL_5_TERRITORIES,LEVEL_6_TERRITORIES,TERRITORIES,centeredSquareFootprint,fixedBuildingFootprint,gridStepForZoom,isPanChord,project,TILE_HEIGHT,TILE_WIDTH,towerAtScreenPoint,TURRETS,unproject,validateTowerPosition } from './mapGeometry'
 
 describe('battle map geometry',()=>{
+ it('uses the measured 2×2 bounds for each turret',()=>{
+  expect(TURRETS.map(fixedBuildingFootprint)).toEqual([
+   {minX:488,maxX:489,minY:500,maxY:501},
+   {minX:488,maxX:489,minY:486,maxY:487},
+   {minX:503,maxX:504,minY:500,maxY:501},
+   {minX:503,maxX:504,minY:485,maxY:486},
+  ])
+  expect(validateTowerPosition(505,484,[])).toContain('Turret 4')
+  expect(validateTowerPosition(505,483,[])).toBeNull()
+ })
  it('accepts all 37 measured tower centers while retaining the 2×2 turret corners',()=>{
   for (let y = 488; y <= 499; y++) {
    expect(validateTowerPosition(488,y,[])).toBeNull()
