@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { CAPITAL, validateTowerPosition } from './mapGeometry'
+import { CAPITAL, CAPITAL_LANDING_STRIPS, overlaps, validateTowerPosition } from './mapGeometry'
 import { ACTIVE_MAP_SEASON } from './mapSeasons'
-import { defenseSide, generateDefense, moveDefender } from './supremacy'
+import { defenseSide, defenseZone, generateDefense, moveDefender } from './supremacy'
 
 const snapshot = {
   id: 'test', capturedAt: '2026-12-31', allianceRanking: [],
@@ -12,6 +12,12 @@ const snapshot = {
 }
 const distance = (p: { x: number; y: number }) => (p.x - CAPITAL.x) ** 2 + (p.y - CAPITAL.y) ** 2
 describe('Capital defense', () => {
+  it('keeps every allowed tower footprint outside the red overlay', () => {
+    for (const strip of CAPITAL_LANDING_STRIPS) {
+      const footprint = { minX: strip.minX - 1, maxX: strip.maxX + 1, minY: strip.minY - 1, maxY: strip.maxY + 1 }
+      expect(overlaps(footprint, defenseZone)).toBe(false)
+    }
+  })
   it.each(['alliance', 'power'] as const)('uses measured inner lanes in %s mode', mode => {
     const { towers } = generateDefense(snapshot, mode)
     const occupied = (x: number, y: number) => towers.some(t => Math.abs(t.x - x) <= 1 && Math.abs(t.y - y) <= 1)
@@ -37,6 +43,7 @@ describe('Capital defense', () => {
     expect(new Set(towers.map(t => t.id)).size).toBe(150)
     for (const t of towers) {
       expect(validateTowerPosition(t.x, t.y, towers, t.id, ACTIVE_MAP_SEASON.structures)).toBeNull()
+      expect(overlaps(defenseZone, { minX: t.x - 1, maxX: t.x + 1, minY: t.y - 1, maxY: t.y + 1 })).toBe(false)
     }
     if (mode === 'power') {
       for (const [i, t] of towers.entries()) {

@@ -1,12 +1,13 @@
 import type { StatePlayerRanking, StateSnapshot, SupremacyMode, SupremacyPlan } from '../../types'
-import { CAPITAL, CAPITAL_BLOCKED, CAPITAL_LANDING_STRIPS, TURRETS, fixedBuildingFootprint, validateTowerPosition, type MapPoint } from './mapGeometry'
+import { CAPITAL, CAPITAL_BLOCKED, CAPITAL_LANDING_STRIPS, validateTowerPosition, type MapPoint } from './mapGeometry'
 import { ACTIVE_MAP_SEASON } from './mapSeasons'
 import { territoryAllianceColor } from './territoryEconomy'
 
-const footprints = [CAPITAL_BLOCKED, ...TURRETS.map(fixedBuildingFootprint)]
+// The red overlay excludes the outer cells covered by legal 3×3 towers.
+const [left, bottom, right] = CAPITAL_LANDING_STRIPS
 export const defenseZone = {
-  minX: Math.min(...footprints.map(r => r.minX)), maxX: Math.max(...footprints.map(r => r.maxX)),
-  minY: Math.min(...footprints.map(r => r.minY)), maxY: Math.max(...footprints.map(r => r.maxY)),
+  minX: left.maxX + 2, maxX: right.minX - 2,
+  minY: bottom.maxY + 2, maxY: CAPITAL_BLOCKED.maxY,
 }
 
 const distance = (a: MapPoint, b: MapPoint) => (a.x - b.x) ** 2 + (a.y - b.y) ** 2

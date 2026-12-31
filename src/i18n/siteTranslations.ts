@@ -131,7 +131,6 @@ const tr: Messages = {
   'Regenerate defense?': 'Savunma yeniden oluşturulsun mu?',
   'Replace this layout with the latest State CP ranking.': 'Bu dizilim güncel eyalet CP sıralamasına göre değiştirilecek.',
   'No tower placement': 'Kule yerleştirilemez',
-  'Teleport lanes': 'Işınlanma şeritleri',
   'Event rules': 'Etkinlik kuralları',
   'Saturday 00:20 · Invaders can teleport to the defending State.': 'Cumartesi 00:20 · Saldıranlar savunan eyalete ışınlanabilir.',
   '12:00 · Capital and four turrets unlock. Enemy turrets fire on the Capital at decreasing intervals.': '12:00 · Başkent ve dört taretin koruması kalkar. Düşman taretleri başkente giderek daha sık ateş eder.',

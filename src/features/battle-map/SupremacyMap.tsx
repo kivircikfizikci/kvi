@@ -175,7 +175,6 @@ export function SupremacyMap({ canEdit }: { canEdit: boolean }) {
         {moving && <p>Drag to move. Drop onto another tower to swap.</p>}
         {error && <p role="alert">{error}</p>}
         <div className="defense-zone-key"><i />No tower placement</div>
-        <div className="defense-zone-key"><i style={{ background: '#38b88a80', borderColor: '#73efb7' }} />Teleport lanes</div>
         <details><summary>Event rules</summary>
           <p>Saturday 00:20 · Invaders can teleport to the defending State.</p>
           <p>12:00 · Capital and four turrets unlock. Enemy turrets fire on the Capital at decreasing intervals.</p>
