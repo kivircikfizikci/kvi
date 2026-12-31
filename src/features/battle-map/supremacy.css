@@ -4,6 +4,9 @@
 .defense-controls { padding: 14px; border-bottom: 1px solid var(--line); display: grid; gap: 12px; }
 .defense-modes { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .defense-modes .btn { height: auto; padding: 8px 5px; white-space: normal; }
+.supremacy .tower-list .defense-modes { margin-top: 10px; }
+.supremacy .tower-list .defense-modes .btn span { color: inherit; }
+.supremacy .map-canvas-wrap canvas { cursor: inherit; }
 .defense-controls p, .defense-zone-key, .defense-controls summary { font-size: .84rem; line-height: 1.5; color: #c6d2e3; margin: 0; }
 .defense-controls summary { cursor: pointer; font-weight: 700; }
 .defense-controls details p { margin-top: 10px; }
