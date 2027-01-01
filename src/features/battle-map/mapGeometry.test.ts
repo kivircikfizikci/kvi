@@ -19,15 +19,17 @@ describe('battle map geometry',()=>{
    expect(validateTowerPosition(504,y,[])).toBeNull()
   }
   for (let x = 490; x <= 502; x++) expect(validateTowerPosition(x,486,[])).toBeNull()
-  for (const [x,y] of [[488,487],[488,500],[504,487],[504,500],[489,486],[503,486],[496,502],[489,494],[503,494],[496,487]]) {
+  for (const [x,y] of [[488,487],[488,500],[504,487],[504,500],[489,486],[503,486],[496,500],[489,494],[503,494],[496,488]]) {
    expect(validateTowerPosition(x,y,[])).not.toBeNull()
   }
+  expect(validateTowerPosition(496,501,[])).toBeNull()
+  expect(validateTowerPosition(496,487,[])).toBeNull()
  })
  it('uses compact 60 by 40 pixel tiles at maximum zoom',()=>{expect({width:TILE_WIDTH,height:TILE_HEIGHT}).toEqual({width:60,height:40})})
  it('places the Capital marker at X:496 Y:494',()=>{expect(CAPITAL).toMatchObject({x:496,y:494})})
  it('round-trips map coordinates with Y increasing upward',()=>{const camera={x:496,y:496,zoom:1};const screen=project({x:504,y:487},camera,1200,800);const point=unproject(screen.x,screen.y,camera,1200,800);expect(point.x).toBeCloseTo(504);expect(point.y).toBeCloseTo(487);expect(project({x:462,y:539},camera,1200,800).y).toBeLessThan(project({x:462,y:460},camera,1200,800).y)})
  it('blocks the Capital no-teleport zone',()=>{expect(validateTowerPosition(496,496,[])).toContain('no-teleport')})
- it('shifts the Capital no-teleport zone one coordinate upward',()=>{expect(CAPITAL_BLOCKED).toEqual({minX:489,maxX:503,minY:487,maxY:501})})
+ it('uses a 14 by 11 Capital zone',()=>{expect(CAPITAL_BLOCKED).toEqual({minX:490,maxX:503,minY:489,maxY:499})})
  it('anchors turret footprints to the left and below their top-right coordinate',()=>{expect(fixedBuildingFootprint(TURRETS[0])).toEqual({minX:488,maxX:489,minY:500,maxY:501});expect(validateTowerPosition(487,499,[])).toContain('Turret 1');expect(validateTowerPosition(486,499,[])).toBeNull()})
  it('shifts armory blocked footprints two coordinates downward',()=>{expect(fixedBuildingFootprint(ARMORIES[0])).toEqual({minX:458,maxX:466,minY:454,maxY:462});expect(validateTowerPosition(462,453,[])).toContain('Armory 1');expect(validateTowerPosition(462,464,[])).toBeNull()})
  it('blocks overlapping 3x3 towers',()=>{const tower:MapTower={id:'a',name:'Alpha',x:520,y:520,color:'#60a5fa',createdAt:'x',updatedAt:'x'};expect(validateTowerPosition(522,520,[tower])).toContain('Alpha');expect(validateTowerPosition(524,520,[tower])).toBeNull()})

@@ -3,12 +3,7 @@ import { CAPITAL, CAPITAL_BLOCKED, CAPITAL_LANDING_STRIPS, validateTowerPosition
 import { ACTIVE_MAP_SEASON } from './mapSeasons'
 import { territoryAllianceColor } from './territoryEconomy'
 
-// The red overlay excludes the outer cells covered by legal 3×3 towers.
-const [left, bottom, right] = CAPITAL_LANDING_STRIPS
-export const defenseZone = {
-  minX: left.maxX + 2, maxX: right.minX - 2,
-  minY: bottom.maxY + 2, maxY: CAPITAL_BLOCKED.maxY,
-}
+export const defenseZone = CAPITAL_BLOCKED
 
 const distance = (a: MapPoint, b: MapPoint) => (a.x - b.x) ** 2 + (a.y - b.y) ** 2
 export const alliance = (player: StatePlayerRanking) => player.allianceTag?.trim() || player.allianceName?.trim() || ''

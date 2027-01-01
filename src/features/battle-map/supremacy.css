@@ -12,7 +12,7 @@
 .defense-controls details p { margin-top: 10px; }
 .defense-controls p[role=alert] { color: #ff9b9f; }
 .defense-zone-key { display: flex; align-items: center; gap: 8px; }
-.defense-zone-key i { width: 12px; height: 12px; flex: none; border: 1px solid #ff7878; background: #bc34364d; }
+.defense-zone-key i { width: 12px; height: 12px; flex: none; border: 1px solid #e87d86; background: #b7404c99; }
 .supremacy .tower-list .input { width: 100%; margin-top: 8px; }
 .supremacy .tower-list button strong { font-size: .88rem; overflow-wrap: anywhere; }
 .supremacy .map-canvas-wrap { cursor: grab; }

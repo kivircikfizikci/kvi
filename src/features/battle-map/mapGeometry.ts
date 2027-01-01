@@ -68,7 +68,8 @@ export const ARMORIES:FixedBuilding[]=[
   {id:'armory-8',name:'Armory 8',type:'armory',x:462,y:500,size:9},
 ]
 export const FIXED_BUILDINGS=[CAPITAL,...TURRETS,...ARMORIES]
-export const CAPITAL_BLOCKED={minX:489,maxX:503,minY:487,maxY:501}
+// The even width places the extra column east of the Capital marker.
+export const CAPITAL_BLOCKED={minX:CAPITAL.x-6,maxX:CAPITAL.x+7,minY:CAPITAL.y-5,maxY:CAPITAL.y+5}
 // Measured teleport coordinates refer to the center of a 3×3 player tower.
 export const CAPITAL_LANDING_STRIPS: Rect[] = [
   { minX: 488, maxX: 488, minY: 488, maxY: 499 },
@@ -107,6 +108,7 @@ export function centeredSquareFootprint(building:PlacementObstacle):Rect{
 }
 export const overlaps=(a:Rect,b:Rect)=>a.minX<=b.maxX&&a.maxX>=b.minX&&a.minY<=b.maxY&&a.maxY>=b.minY
 export function fixedBuildingFootprint(building:FixedBuilding):Rect{
+  if(building.type==='capital')return CAPITAL_BLOCKED
   if(building.type==='turret')return{minX:building.x-1,maxX:building.x,minY:building.y-1,maxY:building.y}
   if(building.type==='armory')return footprint(building.x,building.y-2,building.size)
   return footprint(building.x,building.y,building.size)

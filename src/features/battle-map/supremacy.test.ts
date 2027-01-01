@@ -12,10 +12,9 @@ const snapshot = {
 }
 const distance = (p: { x: number; y: number }) => (p.x - CAPITAL.x) ** 2 + (p.y - CAPITAL.y) ** 2
 describe('Capital defense', () => {
-  it('keeps every allowed tower footprint outside the red overlay', () => {
+  it('keeps every allowed tower center outside the red overlay', () => {
     for (const strip of CAPITAL_LANDING_STRIPS) {
-      const footprint = { minX: strip.minX - 1, maxX: strip.maxX + 1, minY: strip.minY - 1, maxY: strip.maxY + 1 }
-      expect(overlaps(footprint, defenseZone)).toBe(false)
+      expect(overlaps(strip, defenseZone)).toBe(false)
     }
   })
   it.each(['alliance', 'power'] as const)('uses measured inner lanes in %s mode', mode => {
@@ -43,7 +42,7 @@ describe('Capital defense', () => {
     expect(new Set(towers.map(t => t.id)).size).toBe(150)
     for (const t of towers) {
       expect(validateTowerPosition(t.x, t.y, towers, t.id, ACTIVE_MAP_SEASON.structures)).toBeNull()
-      expect(overlaps(defenseZone, { minX: t.x - 1, maxX: t.x + 1, minY: t.y - 1, maxY: t.y + 1 })).toBe(false)
+      expect(overlaps(defenseZone, { minX: t.x, maxX: t.x, minY: t.y, maxY: t.y })).toBe(false)
     }
     if (mode === 'power') {
       for (const [i, t] of towers.entries()) {
@@ -66,8 +65,8 @@ describe('Capital defense', () => {
       expect(plan.towers).toHaveLength(149)
       const [a, b] = plan.towers
       expect(moveDefender(plan, a.id, CAPITAL)).toBeUndefined()
-      expect(moveDefender(plan, a.id, { x: 496, y: 500 })).toBeUndefined()
       const single = { ...plan, towers: [{ ...a, x: 450, y: 450 }] }
+      expect(moveDefender(single, a.id, { x: 496, y: 500 })).toBeUndefined()
       expect(moveDefender(single, a.id, { x: 487, y: 500 })).toBeUndefined()
       expect(moveDefender(single, a.id, { x: 488, y: 499 })?.towers[0]).toMatchObject({ x: 488, y: 499 })
       expect(moveDefender(plan, a.id, { x: 450, y: 450 })?.towers[0]).toMatchObject({ x: 450, y: 450 })

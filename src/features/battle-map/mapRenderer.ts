@@ -1,6 +1,6 @@
 import type { MapTower, TerritoryBoundary } from '../../types'
 import { formatPower } from '../../utils/format'
-import { ARMORIES, CAPITAL, TERRITORIES, type Camera, type MapPoint, type Rect, type TerritoryPoint, centeredSquareFootprint, clampCoordinate, fixedBuildingFootprint, gridStepForZoom, MAP_MAX, MAP_MIN, project, TILE_HEIGHT, TILE_WIDTH, TURRETS, unproject } from './mapGeometry'
+import { ARMORIES, CAPITAL, CAPITAL_BLOCKED, TERRITORIES, type Camera, type MapPoint, type Rect, type TerritoryPoint, centeredSquareFootprint, clampCoordinate, fixedBuildingFootprint, gridStepForZoom, MAP_MAX, MAP_MIN, project, TILE_HEIGHT, TILE_WIDTH, TURRETS, unproject } from './mapGeometry'
 import { chamberBounds, type HiveAreaChange } from './hiveLayout'
 import { SHIELD_ZONE_OUTLINE } from './shieldZone'
 import { centeredCellBounds, cellsToRuns } from './territoryBoundaries'
@@ -569,9 +569,9 @@ export function renderBattleMap(ctx:CanvasRenderingContext2D,w:number,h:number,c
       options.hive.invalidChamber ? '#f48982' : '#a6eb8e')
     if (editing) drawHiveAreaHandles(ctx, camera, w, h, box)
   }
-  if (options.defense) {
-    const { minX, maxX, minY, maxY } = options.defense
-    area(ctx,camera,w,h,minX,maxX,minY,maxY,'#bc34364d','#ff7878')
+  if (!options.hive) {
+    const { minX, maxX, minY, maxY } = CAPITAL_BLOCKED
+    area(ctx,camera,w,h,minX,maxX,minY,maxY,'#b7404c99','#e87d86')
   }
   for (const tower of visibleTowers) {
     const selected = tower.id === options.selectedId
@@ -585,7 +585,7 @@ export function renderBattleMap(ctx:CanvasRenderingContext2D,w:number,h:number,c
     const footprint=b.type==='turret'?fixedBuildingFootprint(b):null,point=footprint?{x:(footprint.minX+footprint.maxX)/2,y:(footprint.minY+footprint.maxY)/2}:b,p=project(point,camera,w,h)
     if (footprint) {
       const { minX, maxX, minY, maxY } = footprint
-      area(ctx, camera, w, h, minX, maxX, minY, maxY, '#f4a33b66', '#ffc264')
+      area(ctx, camera, w, h, minX, maxX, minY, maxY, '#651a26e6', '#a43a47')
       if (camera.zoom >= .12) {
         const halfWidth = TILE_WIDTH * camera.zoom
         const halfHeight = TILE_HEIGHT * camera.zoom
@@ -594,7 +594,7 @@ export function renderBattleMap(ctx:CanvasRenderingContext2D,w:number,h:number,c
         ctx.lineTo(p.x + halfWidth, p.y)
         ctx.moveTo(p.x, p.y - halfHeight)
         ctx.lineTo(p.x, p.y + halfHeight)
-        ctx.strokeStyle = '#ffc264aa'
+        ctx.strokeStyle = '#b74b56'
         ctx.lineWidth = 1
         ctx.stroke()
       }
@@ -622,13 +622,19 @@ export function renderBattleMap(ctx:CanvasRenderingContext2D,w:number,h:number,c
       const width = 3 * TILE_WIDTH * camera.zoom
       const height = 3 * TILE_HEIGHT * camera.zoom
       if (height >= 28) {
-        drawHiveShelterLabel(ctx, p, t, camera.zoom, t.id === options.selectedId, height >= 39 ? t.totalPower : undefined)
+        drawHiveShelterLabel(ctx, p, t, camera.zoom, t.id === options.selectedId, height >= 39 ? t.totalPower : undefined, true)
       } else {
         ctx.save()
         ctx.textAlign = 'center'
         ctx.fillStyle = '#fff'
         ctx.font = 'bold 11px system-ui'
-        ctx.fillText(t.name, p.x, p.y + 4, width - 3)
+        ctx.textBaseline = 'middle'
+        if (height >= 18) {
+          ctx.font = 'bold 10px system-ui'
+          ctx.fillText(`X:${t.x} Y:${t.y}`, p.x, p.y, width - 3)
+        } else {
+          ctx.fillText(t.name, p.x, p.y, width - 3)
+        }
         ctx.restore()
       }
       continue
@@ -685,7 +691,9 @@ export function renderBattleMap(ctx:CanvasRenderingContext2D,w:number,h:number,c
   for (const t of sortedTowers) {
     if (options.hive ? !showHiveLabels && t.id !== options.selectedId : !showPlayerDetails) continue
     const p = project(t, camera, w, h)
-    if (showHiveLabels) {
+    if (!options.hive) {
+      drawHiveShelterLabel(ctx, p, t, camera.zoom, t.id === options.selectedId, undefined, true)
+    } else if (showHiveLabels) {
       if (p.x < -100 || p.x > w + 100 || p.y < -70 || p.y > h + 70) continue
       drawScaledLabel(ctx,p,exportTextScale,localPoint=>
         drawHiveShelterLabel(ctx,localPoint,t,camera.zoom,t.id===options.selectedId,options.hive?.showPower?t.totalPower:undefined))
@@ -726,25 +734,27 @@ function drawHivePowerBadge(ctx: CanvasRenderingContext2D, point: MapPoint, powe
   ctx.restore()
 }
 
-function drawHiveShelterLabel(ctx: CanvasRenderingContext2D, point: MapPoint, tower: RenderTower, zoom: number, selected: boolean, power?: number) {
+function drawHiveShelterLabel(ctx: CanvasRenderingContext2D, point: MapPoint, tower: RenderTower, zoom: number, selected: boolean, power?: number, centered = false) {
   const width = 3 * TILE_WIDTH * zoom - 6
-  const top = point.y - 1.5 * TILE_HEIGHT * zoom + 3
+  const top = centered ? point.y - 17 : point.y - 1.5 * TILE_HEIGHT * zoom + 3
+  const labelHeight = centered && power == null ? 24 : power == null ? 25 : 35
   ctx.save()
   ctx.fillStyle = tower.departed ? '#791f2b' : selected ? '#254a5f' : '#101922'
   ctx.beginPath()
-  ctx.roundRect(point.x - width / 2, top, width, power == null ? 25 : 35, 3)
+  ctx.roundRect(point.x - width / 2, top, width, labelHeight, 3)
   ctx.fill()
   ctx.textAlign = 'center'
   ctx.fillStyle = '#f2f7fb'
   ctx.font = '700 11px Inter, system-ui'
-  ctx.fillText(tower.name, point.x, top + 10, width - 6)
+  if (centered) ctx.textBaseline = 'middle'
+  ctx.fillText(tower.name, point.x, centered ? point.y - 10 : top + 10, width - 6)
   ctx.fillStyle = '#a9c4d6'
   ctx.font = '10px Inter, system-ui'
-  ctx.fillText(`X:${tower.x} Y:${tower.y}`, point.x, top + 21, width - 6)
+  ctx.fillText(`X:${tower.x} Y:${tower.y}`, point.x, centered ? point.y : top + 21, width - 6)
   if (power != null) {
     ctx.fillStyle = '#ffd49a'
     ctx.font = '700 10px Inter, system-ui'
-    ctx.fillText(formatPower(power), point.x, top + 31, width - 6)
+    ctx.fillText(formatPower(power), point.x, centered ? point.y + 11 : top + 31, width - 6)
   }
   ctx.restore()
 }
