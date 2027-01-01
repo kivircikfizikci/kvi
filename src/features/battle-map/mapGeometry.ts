@@ -68,8 +68,7 @@ export const ARMORIES:FixedBuilding[]=[
   {id:'armory-8',name:'Armory 8',type:'armory',x:462,y:500,size:9},
 ]
 export const FIXED_BUILDINGS=[CAPITAL,...TURRETS,...ARMORIES]
-// The even width places the extra column east of the Capital marker.
-export const CAPITAL_BLOCKED={minX:CAPITAL.x-6,maxX:CAPITAL.x+7,minY:CAPITAL.y-5,maxY:CAPITAL.y+5}
+export const CAPITAL_BLOCKED=footprint(CAPITAL.x, CAPITAL.y, CAPITAL.size)
 // Measured teleport coordinates refer to the center of a 3×3 player tower.
 export const CAPITAL_LANDING_STRIPS: Rect[] = [
   { minX: 488, maxX: 488, minY: 488, maxY: 499 },
@@ -101,7 +100,10 @@ export function towerAtScreenPoint(towers:MapTower[],sx:number,sy:number,camera:
 }
 
 export interface Rect{minX:number;maxX:number;minY:number;maxY:number}
-const footprint=(x:number,y:number,size:number):Rect=>{const half=(size-1)/2;return{minX:x-half,maxX:x+half,minY:y-half,maxY:y+half}}
+function footprint(x:number,y:number,size:number):Rect{
+  const half=(size-1)/2
+  return {minX:x-half,maxX:x+half,minY:y-half,maxY:y+half}
+}
 export function centeredSquareFootprint(building:PlacementObstacle):Rect{
   const minX=building.x-Math.floor(building.size/2),minY=building.y-Math.floor(building.size/2)
   return{minX,maxX:minX+building.size-1,minY,maxY:minY+building.size-1}
