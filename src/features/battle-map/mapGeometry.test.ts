@@ -13,12 +13,15 @@ describe('battle map geometry',()=>{
   expect(validateTowerPosition(505,485,[])).toContain('Turret 4')
   expect(validateTowerPosition(505,484,[])).toBeNull()
  })
- it('accepts all 37 measured tower centers while retaining the 2×2 turret corners',()=>{
+ it('rejects all 37 centers whose outer tiles cross the Capital boundary',()=>{
   for (let y = 488; y <= 499; y++) {
-   expect(validateTowerPosition(488,y,[])).toBeNull()
-   expect(validateTowerPosition(504,y,[])).toBeNull()
+   expect(validateTowerPosition(488,y,[])).toContain('no-teleport')
+   expect(validateTowerPosition(504,y,[])).toContain('no-teleport')
   }
-  for (let x = 490; x <= 502; x++) expect(validateTowerPosition(x,486,[])).toBeNull()
+  for (let x = 490; x <= 502; x++) expect(validateTowerPosition(x,486,[])).toContain('no-teleport')
+  for (const [x,y] of [[487,494],[505,494],[496,485]]) {
+   expect(validateTowerPosition(x,y,[])).toBeNull()
+  }
   for (const [x,y] of [[488,487],[488,500],[504,487],[504,500],[489,486],[503,486],[496,500],[489,494],[503,494],[496,488]]) {
    expect(validateTowerPosition(x,y,[])).not.toBeNull()
   }

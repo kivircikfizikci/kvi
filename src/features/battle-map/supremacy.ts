@@ -1,5 +1,5 @@
 import type { StatePlayerRanking, StateSnapshot, SupremacyMode, SupremacyPlan } from '../../types'
-import { CAPITAL, CAPITAL_BLOCKED, CAPITAL_LANDING_STRIPS, validateTowerPosition, type MapPoint } from './mapGeometry'
+import { CAPITAL, CAPITAL_BLOCKED, validateTowerPosition, type MapPoint } from './mapGeometry'
 import { ACTIVE_MAP_SEASON } from './mapSeasons'
 import { territoryAllianceColor } from './territoryEconomy'
 
@@ -24,6 +24,32 @@ function canPlace(point: MapPoint, towers: SupremacyPlan['towers'], ignoreId?: s
   return !validateTowerPosition(x, y, towers, ignoreId, ACTIVE_MAP_SEASON.structures)
 }
 
+export function repairDefense(plan: SupremacyPlan): SupremacyPlan {
+  const placed = plan.towers.filter(t => canPlace(t, []))
+  if (placed.length === plan.towers.length) return plan
+  const towers = plan.towers.map(t => {
+    if (canPlace(t, [])) return t
+    // Keep existing legal positions fixed and search outward from the old center.
+    for (let radius = 1; radius <= 999; radius++) {
+      const candidates: MapPoint[] = []
+      for (let offset = -radius; offset <= radius; offset++) {
+        candidates.push({ x: t.x + offset, y: t.y - radius }, { x: t.x + offset, y: t.y + radius })
+        if (Math.abs(offset) < radius) {
+          candidates.push({ x: t.x - radius, y: t.y + offset }, { x: t.x + radius, y: t.y + offset })
+        }
+      }
+      const point = candidates.sort((a, b) => distance(a, t) - distance(b, t)).find(p => canPlace(p, placed))
+      if (point) {
+        const moved = { ...t, ...point }
+        placed.push(moved)
+        return moved
+      }
+    }
+    throw new Error('No legal position for defender')
+  })
+  return { ...plan, towers }
+}
+
 export function moveDefender(plan: SupremacyPlan, id: string, point: MapPoint) {
   const source = plan.towers.find(t => t.id === id)
   if (!source) return
@@ -40,22 +66,20 @@ export function moveDefender(plan: SupremacyPlan, id: string, point: MapPoint) {
   return { ...plan, towers: plan.towers.map(t => t.id === id ? { ...t, ...point } : t) }
 }
 
-// Reserve the measured inner lanes before filling the outer positions.
+// Leave one tile on each side of a tower center for its 3×3 footprint.
 function defenseSlots(count: number, byAlliance: boolean) {
   const slots: MapPoint[] = []
   const add = (x: number, y: number) => {
     const point = { x, y }
     if (canPlace(point, [])) slots.push(point)
   }
-  for (const strip of CAPITAL_LANDING_STRIPS) {
-    if (strip.minX === strip.maxX) {
-      // Leave room for the bottom row while covering the full vertical lane.
-      for (let y = strip.minY + 1; y <= strip.maxY; y += 3) add(strip.minX, y)
-    } else {
-      for (let x = strip.minX; x <= strip.maxX; x += 3) add(x, strip.minY)
-    }
+  for (let y = defenseZone.minY + 2; y <= defenseZone.maxY - 2; y += 3) {
+    add(defenseZone.minX - 2, y)
+    add(defenseZone.maxX + 2, y)
   }
-  for (let x = CAPITAL.x - 9; x <= CAPITAL.x + 9; x += 3) add(x, defenseZone.maxY + 2)
+  for (let x = defenseZone.minX + 1; x <= defenseZone.maxX - 1; x += 3) add(x, defenseZone.maxY + 2)
+  // The two bottom turrets leave a 13-cell gap, enough for four towers.
+  for (let x = defenseZone.minX + 2; x <= defenseZone.maxX - 2; x += 3) add(x, defenseZone.minY - 2)
   const order = (a: MapPoint, b: MapPoint) => distance(a, CAPITAL) - distance(b, CAPITAL) || a.y - b.y || a.x - b.x
   if (!count) return []
   // Build a common set of non-overlapping positions before splitting by side.

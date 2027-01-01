@@ -10,7 +10,7 @@ import { renderBattleMap } from './mapRenderer'
 import { watchMapBuildingAssets } from './mapBuildingAssets'
 import { ACTIVE_MAP_SEASON, mergeSeasonBoundaries } from './mapSeasons'
 import { territoryAllianceColor } from './territoryEconomy'
-import { alliance, defenseSide, defenseZone, eligibleDefenders, generateDefense, moveDefender } from './supremacy'
+import { alliance, defenseSide, defenseZone, eligibleDefenders, generateDefense, moveDefender, repairDefense } from './supremacy'
 import { useMapPinch, zoomMapBetween } from './useMapPinch'
 import './supremacy.css'
 
@@ -30,7 +30,7 @@ async function loadDefense() {
   const boundaries = mergeSeasonBoundaries(ACTIVE_MAP_SEASON, map?.boundaries).map(b => ({ ...b, owner: undefined }))
   const eligible = snapshot ? eligibleDefenders(snapshot) : []
   const tags = new Map(snapshot?.playerRanking.map(p => [p.uid, alliance(p)]))
-  return { snapshot, eligible, boundaries, plans: plans.map(plan => ({
+  return { snapshot, eligible, boundaries, plans: plans.map(repairDefense).map(plan => ({
     ...plan, towers: plan.towers.flatMap(t => {
       const tag = tags.get(t.id) ?? t.tag?.trim()
       return tag ? [{ ...t, tag, color: territoryAllianceColor(tag.toLowerCase()) }] : []

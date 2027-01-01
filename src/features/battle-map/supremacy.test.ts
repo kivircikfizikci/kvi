@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { CAPITAL, CAPITAL_LANDING_STRIPS, overlaps, validateTowerPosition } from './mapGeometry'
+import { CAPITAL, overlaps, validateTowerPosition } from './mapGeometry'
 import { ACTIVE_MAP_SEASON } from './mapSeasons'
-import { defenseSide, defenseZone, generateDefense, moveDefender } from './supremacy'
+import { defenseSide, defenseZone, generateDefense, moveDefender, repairDefense } from './supremacy'
 
 const snapshot = {
   id: 'test', capturedAt: '2026-12-31', allianceRanking: [],
@@ -12,17 +12,22 @@ const snapshot = {
 }
 const distance = (p: { x: number; y: number }) => (p.x - CAPITAL.x) ** 2 + (p.y - CAPITAL.y) ** 2
 describe('Capital defense', () => {
-  it('keeps every allowed tower center outside the red overlay', () => {
-    for (const strip of CAPITAL_LANDING_STRIPS) {
-      expect(overlaps(strip, defenseZone)).toBe(false)
+  it('repairs saved positions without moving legal towers', () => {
+    const plan = generateDefense(snapshot, 'power')
+    const [a, b, c, ...rest] = plan.towers
+    const old = { ...plan, towers: [{ ...a, x: 488, y: 494 }, { ...b, x: 504, y: 494 }, { ...c, x: 496, y: 486 }, ...rest] }
+    const repaired = repairDefense(old)
+    expect(repaired.towers.slice(3)).toEqual(rest)
+    expect(repairDefense(repaired)).toBe(repaired)
+    for (const t of repaired.towers) {
+      expect(validateTowerPosition(t.x, t.y, repaired.towers, t.id, ACTIVE_MAP_SEASON.structures)).toBeNull()
     }
   })
-  it.each(['alliance', 'power'] as const)('uses measured inner lanes in %s mode', mode => {
+  it.each(['alliance', 'power'] as const)('fills the inner edges in %s mode', mode => {
     const { towers } = generateDefense(snapshot, mode)
     const occupied = (x: number, y: number) => towers.some(t => Math.abs(t.x - x) <= 1 && Math.abs(t.y - y) <= 1)
-    for (let x = 490; x <= 502; x++) {
-      expect(occupied(x, 486)).toBe(true)
-    }
+    for (let x = 490; x <= 501; x++) expect(occupied(x, 486)).toBe(true)
+    for (let x = 489; x <= 503; x++) expect(occupied(x, 502)).toBe(true)
     for (let y = 488; y <= 499; y++) {
       expect(occupied(488, y)).toBe(true)
       expect(occupied(504, y)).toBe(true)
@@ -42,7 +47,7 @@ describe('Capital defense', () => {
     expect(new Set(towers.map(t => t.id)).size).toBe(150)
     for (const t of towers) {
       expect(validateTowerPosition(t.x, t.y, towers, t.id, ACTIVE_MAP_SEASON.structures)).toBeNull()
-      expect(overlaps(defenseZone, { minX: t.x, maxX: t.x, minY: t.y, maxY: t.y })).toBe(false)
+      expect(overlaps(defenseZone, { minX: t.x - 1, maxX: t.x + 1, minY: t.y - 1, maxY: t.y + 1 })).toBe(false)
     }
     if (mode === 'power') {
       for (const [i, t] of towers.entries()) {
@@ -68,7 +73,8 @@ describe('Capital defense', () => {
       const single = { ...plan, towers: [{ ...a, x: 450, y: 450 }] }
       expect(moveDefender(single, a.id, { x: 496, y: 500 })).toBeUndefined()
       expect(moveDefender(single, a.id, { x: 487, y: 500 })).toBeUndefined()
-      expect(moveDefender(single, a.id, { x: 488, y: 499 })?.towers[0]).toMatchObject({ x: 488, y: 499 })
+      expect(moveDefender(single, a.id, { x: 488, y: 499 })).toBeUndefined()
+      expect(moveDefender(single, a.id, { x: 487, y: 494 })?.towers[0]).toMatchObject({ x: 487, y: 494 })
       expect(moveDefender(plan, a.id, { x: 450, y: 450 })?.towers[0]).toMatchObject({ x: 450, y: 450 })
       expect(moveDefender(plan, a.id, b)?.towers[1]).toMatchObject({ x: a.x, y: a.y })
     }
